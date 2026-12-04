@@ -1,6 +1,7 @@
 import { MODULES, allLessons, lessonById, courseWords, toWord, SOUND_PY } from './course.js';
 import { TOPICS, buildDictionary } from './dictionary.js';
-import { store } from './storage.js';
+import { store, requestPersistentStorage } from './storage.js';
+import { sync, startAutoSync, TOKEN_URL } from './sync.js';
 import { speak, chineseVoices, hasSpeech } from './audio.js';
 import { Writer } from './writer.js';
 import { rubyHtml, pinyinHtml, colorizeText, toneContour, parseSentence, sentenceRuby, sentenceText, sentencePinyin, shuffle, sample, escapeHtml, stripTones } from './util.js';
@@ -9,7 +10,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.1.5'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.2.0'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -813,6 +814,7 @@ function renderWritePractice(text, idx = 0) {
 // ---------- Settings ----------
 function renderSettings() {
   const s = store.state.settings;
+  const persisted = window.__persisted === true;
   const voices = chineseVoices();
   view.innerHTML = `<header class="top"><h1>Settings</h1></header>
     <div class="card settings">
@@ -825,9 +827,11 @@ function renderSettings() {
         <button class="btn ghost small test-voice" type="button">${SPEAKER} Test 你好</button>
       </label>
     </div>
+    <h2 class="section-t">Sync between devices</h2>
+    <div class="card settings sync-card"></div>
     <h2 class="section-t">Progress</h2>
     <div class="card settings">
-      <p class="muted small">Progress is saved on this device. To continue on another device, export a file here and import it there.</p>
+      <p class="muted small">Progress is saved on this device${persisted ? ' in protected storage' : ''}. You can also keep a backup file: export it here and import it on any device.</p>
       <div class="row-c wrap"><button class="btn ghost" data-act="export">Export progress</button>
       <label class="btn ghost">Import progress<input type="file" accept="application/json,.json" hidden data-act="import"></label>
       <button class="btn danger" data-act="reset">Reset progress</button></div>
@@ -854,15 +858,69 @@ function renderSettings() {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     if (act === 'reload') refreshApp();
-    if (act === 'reset' && confirmInline(e.target.closest('[data-act]'))) { store.reset(); applySettings(); cleanup?.(); renderSettings(); }
+    if (act === 'reset' && confirmInline(e.target.closest('[data-act]'))) {
+      store.reset();
+      if (sync.connected) sync.syncNow({ overwrite: true }); // otherwise the other devices' progress would come back
+      applySettings(); cleanup?.(); renderSettings();
+    }
   };
   view.addEventListener('click', onClick);
-  cleanup = () => view.removeEventListener('click', onClick);
+  const offStatus = renderSyncCard($('.sync-card', view));
+  cleanup = () => { view.removeEventListener('click', onClick); offStatus(); };
   $('[data-act=import]', view).addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     try { store.importJSON(await f.text()); applySettings(); cleanup?.(); renderSettings(); toast('Progress imported'); }
     catch { toast('That file is not a progress file'); }
   });
+}
+
+// ---------- Sync settings card ----------
+function renderSyncCard(box) {
+  const ago = t => {
+    if (!t) return 'never';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    return h < 24 ? `${h} h ago` : new Date(t).toLocaleDateString();
+  };
+  const draw = () => {
+    if (!sync.connected) {
+      box.innerHTML = `
+        <p class="muted small">Keep the same progress on your iPad, phone and computer. It is saved in a private Gist on your GitHub account, which only you can see.</p>
+        <ol class="sync-steps small">
+          <li><a href="${TOKEN_URL}" target="_blank" rel="noopener">Create a GitHub token</a> (the "gist" permission is already ticked). Set Expiration to "No expiration", then tap Generate token.</li>
+          <li>Copy the token and paste it below. Do the same on each device (you can reuse the same token).</li>
+        </ol>
+        <div class="sync-form"><input class="search token-input" type="password" placeholder="ghp_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn primary small" data-sync="connect" type="button">Connect</button></div>
+        <p class="sync-msg small"></p>`;
+    } else {
+      const st = sync.status;
+      const label = { syncing: 'Syncing…', ok: `Synced ${ago(sync.lastSync)}`, offline: 'Offline', error: 'Sync problem', idle: `Last synced ${ago(sync.lastSync)}` }[st.state] || '';
+      box.innerHTML = `
+        <div class="set-row"><span>Connected as ${escapeHtml(sync.user)}<small class="sync-state ${st.state}">${label}</small></span>
+          <button class="btn ghost small" data-sync="now" type="button" ${st.state === 'syncing' ? 'disabled' : ''}>Sync now</button></div>
+        ${st.message ? `<p class="sync-msg small err">${escapeHtml(st.message)}</p>` : ''}
+        <p class="muted small">Progress syncs automatically when you open the app, after each lesson or review, and when you leave the app.</p>
+        <div class="row-c wrap"><button class="btn ghost small" data-sync="off" type="button">Disconnect this device</button></div>`;
+    }
+  };
+  box.addEventListener('click', async e => {
+    const a = e.target.closest('[data-sync]')?.dataset.sync;
+    if (a === 'connect') {
+      const input = box.querySelector('.token-input');
+      const msg = box.querySelector('.sync-msg');
+      const btn = e.target.closest('button');
+      btn.disabled = true; msg.className = 'sync-msg small'; msg.textContent = 'Connecting…';
+      try { await sync.connect(input.value); toast('Sync is on'); draw(); }
+      catch (err) { msg.className = 'sync-msg small err'; msg.textContent = err.status === 401 ? 'GitHub did not accept this token. Check that you copied all of it.' : (err.message || 'Could not connect'); btn.disabled = false; }
+    }
+    if (a === 'now') sync.syncNow();
+    if (a === 'off' && confirmInline(e.target.closest('button'))) { sync.disconnect(); draw(); }
+  });
+  draw();
+  return sync.onStatus(() => { if (sync.connected) draw(); });
 }
 
 // Two-tap confirmation instead of a blocking dialog
@@ -934,6 +992,14 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
     ind.style.transform = ''; ind.style.opacity = 0; ind.classList.remove('ready');
   });
 })();
+
+// ---------- Storage protection and sync ----------
+requestPersistentStorage().then(ok => { window.__persisted = ok; });
+startAutoSync();
+window.addEventListener('progress-synced', () => {
+  // new progress arrived from another device: refresh the screen unless a lesson is running
+  if (!document.body.classList.contains('in-lesson') && !location.hash.startsWith('#/settings') && !location.hash.startsWith('#/write')) route();
+});
 
 // ---------- Service worker ----------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

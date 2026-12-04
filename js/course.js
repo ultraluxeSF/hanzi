@@ -147,8 +147,8 @@ export const MODULES = [
           title: 'Polite pairs',
           note: 'These are fixed phrases: learn them as whole chunks. 您 nín is the polite form of 你 nǐ, used with older people or strangers.',
           examples: [
-            ['谢谢:xiè xie/！/不客气:bú kè qi/。', 'Thank you! — You\'re welcome.'],
-            ['对不起:duì bu qǐ/！/没关系:méi guān xi/。', 'Sorry! — It\'s OK.'],
+            ['谢谢:xiè xie/！/不客气:bú kè qi/。', 'Thank you! – You\'re welcome.'],
+            ['对不起:duì bu qǐ/！/没关系:méi guān xi/。', 'Sorry! – It\'s OK.'],
             ['您好:nín hǎo/！', 'Hello! (polite)'],
           ],
         },
