@@ -43,9 +43,9 @@ export const MODULES = [
         ],
         // rounds get harder step by step: melodies with 2 choices, syllables with 2, 3, then 4 choices
         rounds: [
-          { title: 'Round 1: melodies only', note: 'Just the melody, no words. Listen, then pick the shape that matches. After you answer, you can play both options to compare.', hum: true,
+          { title: 'Round 1: melodies only', note: 'Just the melody, no words. Listen, then pick the shape that matches. Replay the sound as often as you like.', hum: true,
             qs: [[1, [1, 4]], [4, [2, 4]], [2, [2, 3]], [3, [1, 3]]] },
-          { title: 'Round 2: real syllables, two choices', note: 'Now the melody inside a real syllable. Listen and pick the tone. After you answer, the speakers on the options let you compare.',
+          { title: 'Round 2: real syllables, two choices', note: 'Now the melody inside a real syllable. Listen and pick the tone. The 0.5× button plays it slowly.',
             qs: [['妈', ['妈', '骂']], ['麻', ['麻', '马']], ['是', ['诗', '是']], ['八', ['八', '把']]] },
           { title: 'Round 3: three choices', note: 'One more option to tell apart.',
             qs: [['爸', ['八', '拔', '爸']], ['马', ['妈', '麻', '马']]] },

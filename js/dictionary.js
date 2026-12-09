@@ -1,38 +1,52 @@
 // Dictionary: words grouped by topic. Format per line: hanzi | pinyin (one syllable per character) | English
 // Within each topic, lines are in logical order (that order is the default "By topic" sort).
-// Course words are merged in automatically (see buildDictionary).
+// Course words are merged in automatically (see buildDictionary). More words live in dictionary-more.js.
+
+import { MORE } from './dictionary-more.js';
 
 export const TOPICS = [
-  ['greetings', 'Greetings & phrases'],
-  ['pronouns', 'Pronouns'],
-  ['people', 'People & family'],
-  ['jobs', 'Jobs & work'],
-  ['numbers', 'Numbers'],
-  ['measure', 'Measure words'],
-  ['time', 'Time & days'],
-  ['food', 'Food & drink'],
-  ['animals', 'Animals'],
-  ['nature', 'Nature'],
-  ['weather', 'Weather & seasons'],
-  ['home', 'Home'],
-  ['clothes', 'Clothes'],
-  ['body', 'Body'],
-  ['health', 'Health'],
-  ['colours', 'Colours'],
-  ['transport', 'Transport & travel'],
-  ['directions', 'Directions & position'],
-  ['places', 'Places'],
-  ['countries', 'Countries'],
-  ['languages', 'Languages'],
-  ['shopping', 'Shopping & money'],
-  ['school', 'School & study'],
-  ['technology', 'Technology'],
-  ['hobbies', 'Hobbies & sport'],
-  ['feelings', 'Feelings'],
-  ['verbs', 'Common verbs'],
-  ['adjectives', 'Describing words'],
-  ['question words', 'Question words'],
-  ['grammar', 'Grammar words'],
+  // [id, English name, Chinese name, pinyin]
+  ['greetings', 'Greetings & phrases', '问候', 'wèn hòu'],
+  ['pronouns', 'Pronouns & pointers', '代词', 'dài cí'],
+  ['people', 'People & family', '家人', 'jiā rén'],
+  ['jobs', 'Jobs & work', '工作', 'gōng zuò'],
+  ['numbers', 'Numbers', '数字', 'shù zì'],
+  ['measure', 'Measure words', '量词', 'liàng cí'],
+  ['time', 'Time & days', '时间', 'shí jiān'],
+  ['food', 'Food & drink', '饮食', 'yǐn shí'],
+  ['cooking', 'Cooking & kitchen', '做饭', 'zuò fàn'],
+  ['animals', 'Animals', '动物', 'dòng wù'],
+  ['plants', 'Plants & garden', '植物', 'zhí wù'],
+  ['nature', 'Nature', '自然', 'zì rán'],
+  ['weather', 'Weather & seasons', '天气', 'tiān qì'],
+  ['home', 'Home', '家', 'jiā'],
+  ['clothes', 'Clothes & accessories', '衣服', 'yī fu'],
+  ['body', 'Body', '身体', 'shēn tǐ'],
+  ['health', 'Health', '健康', 'jiàn kāng'],
+  ['colours', 'Colours', '颜色', 'yán sè'],
+  ['shapes', 'Shapes & materials', '形状', 'xíng zhuàng'],
+  ['transport', 'Transport', '交通', 'jiāo tōng'],
+  ['travel', 'Travel & hotel', '旅行', 'lǚ xíng'],
+  ['directions', 'Directions & position', '方向', 'fāng xiàng'],
+  ['places', 'Places & city', '地方', 'dì fang'],
+  ['countries', 'Countries & regions', '国家', 'guó jiā'],
+  ['languages', 'Languages', '语言', 'yǔ yán'],
+  ['shopping', 'Shopping & money', '购物', 'gòu wù'],
+  ['school', 'School & study', '学习', 'xué xí'],
+  ['technology', 'Technology', '科技', 'kē jì'],
+  ['internet', 'Internet & social media', '网络', 'wǎng luò'],
+  ['hobbies', 'Hobbies & free time', '爱好', 'ài hào'],
+  ['sports', 'Sports', '体育', 'tǐ yù'],
+  ['arts', 'Music & arts', '艺术', 'yì shù'],
+  ['holidays', 'Holidays & culture', '节日', 'jié rì'],
+  ['feelings', 'Feelings', '感情', 'gǎn qíng'],
+  ['personality', 'Personality', '性格', 'xìng gé'],
+  ['verbs', 'Common verbs', '动词', 'dòng cí'],
+  ['adjectives', 'Describing words', '形容词', 'xíng róng cí'],
+  ['adverbs', 'Frequency & degree', '副词', 'fù cí'],
+  ['linking', 'Linking words', '连词', 'lián cí'],
+  ['question words', 'Question words', '疑问词', 'yí wèn cí'],
+  ['grammar', 'Grammar words', '语法', 'yǔ fǎ'],
 ];
 
 const RAW = {
@@ -747,7 +761,8 @@ const RAW = {
 
 export function dictionaryRaw() {
   const out = [];
-  for (const [topic, block] of Object.entries(RAW)) {
+  const blocks = [...Object.entries(RAW), ...Object.entries(MORE)];
+  for (const [topic, block] of blocks) {
     for (const line of block.trim().split('\n')) {
       const [hz, py, en] = line.split('|').map(s => s.trim());
       if (hz) out.push({ id: 'd_' + hz + '_' + topic, hz, py, en, topic });

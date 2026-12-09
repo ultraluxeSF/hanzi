@@ -1,5 +1,6 @@
 import { MODULES, allLessons, lessonById, courseWords, toWord, SOUND_PY } from './course.js';
 import { TOPICS, buildDictionary } from './dictionary.js';
+import { PHRASE_GROUPS, allPhrases } from './phrases.js';
 import { store, requestPersistentStorage } from './storage.js';
 import { sync, startAutoSync, TOKEN_URL } from './sync.js';
 import { speak, chineseVoices, hasSpeech } from './audio.js';
@@ -11,10 +12,11 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.2.2'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.0'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
+const PHRASES = allPhrases();
 const WORD_BY_ID = new Map([...DICT, ...COURSE_WORDS].map(w => [w.id, w]));
 let STROKE_CHARS = new Set();
 fetch('data/chars/index.json').then(r => r.json()).then(list => { STROKE_CHARS = new Set(list); }).catch(() => {});
@@ -432,10 +434,8 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
     kind: 'mcq', scored: true, review,
     render(box, ctx) {
       q = { ...q, options: shuffle(q.options) }; // new order on every attempt
-      // Options with a sound get a speaker that appears only AFTER answering, to compare (never before: that would give the answer away)
-      const optHtml = (o, i) => o.sound
-        ? `<div class="opt-wrap"><button class="opt" data-i="${i}">${o.html}</button><button class="opt-play" hidden ${o.sound.hum ? `data-hum="${o.sound.hum}"` : `data-say="${escapeHtml(o.sound.say)}"`} aria-label="Listen to this option">${SPEAKER}</button></div>`
-        : `<button class="opt" data-i="${i}">${o.html}</button>`;
+      // Options never get their own play button: you answer by what you heard, not by matching sounds
+      const optHtml = (o, i) => `<button class="opt" data-i="${i}">${o.html}</button>`;
       box.innerHTML = `<div class="card q-card">${warmup ? '<p class="kicker">Warm-up review</p>' : ''}${q.kicker ? `<p class="kicker">${escapeHtml(q.kicker)}</p>` : ''}${q.prompt}
         <div class="options ${q.options.length === 2 ? 'two' : ''} ${q.options.length === 3 ? 'three' : ''}">${q.options.map(optHtml).join('')}</div></div>`;
       if (q.autoplay) setTimeout(() => speak(q.autoplay), 300);
@@ -449,7 +449,6 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
         answered = true;
         const ok = o.correct;
         b.classList.add(ok ? 'right' : 'wrong');
-        box.querySelectorAll('.opt-play').forEach(x => { x.hidden = false; });
         if (!ok) box.querySelectorAll('.opt').forEach((x, i) => q.options[i].correct && x.classList.add('right'));
         if (q.sayAfter && ok) speak(q.sayAfter);
         ctx.feedback(ok, typeof q.reveal === 'function' ? q.reveal(o) : q.reveal);
@@ -705,121 +704,112 @@ function renderReviewSession(mode) {
 }
 
 // ---------- Dictionary ----------
-const dictState = { q: '', topic: '', sort: 'logical' };
+const dictState = { tab: 'words', q: '', topic: '', group: '', sort: 'logical', showAll: false };
 
 function renderDictionary() {
-  const learned = new Set(store.learnedWordIds());
-  const CHEV = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  view.innerHTML = `<header class="top"><h1>Dictionary</h1><p class="muted">${DICT.length} words</p></header>
+  view.innerHTML = `<header class="top"><h1>Dictionary</h1><p class="muted">${DICT.length.toLocaleString('en')} words · ${PHRASES.length} phrases</p></header>
     <div class="dict-tools">
-      <input class="search" type="search" placeholder="Search words or topics" value="${escapeHtml(dictState.q)}" autocomplete="off" autocapitalize="off">
-      <div class="seg"><button data-sort="logical">By topic</button><button data-sort="pinyin">A–Z pinyin</button><button data-sort="english">A–Z English</button></div>
-      <div class="chips-wrap">
-        <button class="chips-arrow left" aria-label="Scroll topics left">${CHEV('M15 5l-7 7 7 7')}</button>
-        <div class="topic-chips"><button class="chip" data-topic="">All</button>${TOPICS.map(([id, label]) => `<button class="chip" data-topic="${id}">${escapeHtml(label)}</button>`).join('')}</div>
-        <button class="chips-arrow right" aria-label="Scroll topics right">${CHEV('M9 5l7 7-7 7')}</button>
-      </div>
+      <div class="seg dict-tabs"><button data-tab="words">Words</button><button data-tab="phrases">Phrases</button></div>
+      <input class="search" type="search" autocomplete="off" autocapitalize="off">
     </div>
-    <div class="topic-hits"></div>
-    <div class="dict-list"></div>`;
-  const list = $('.dict-list', view);
-  const hits = $('.topic-hits', view);
-  const chips = $('.topic-chips', view);
-  const wrap = $('.chips-wrap', view);
+    <div class="dict-body"></div>`;
+  const body = $('.dict-body', view);
+  const search = $('.search', view);
+  const learned = new Set(store.learnedWordIds());
+  const norm = t => stripTones(t).replace(/\s+/g, '');
 
-  // ----- topic row: mouse wheel, click-drag and arrow buttons for desktop -----
-  const updateArrows = () => {
-    const max = chips.scrollWidth - chips.clientWidth;
-    wrap.classList.toggle('at-start', chips.scrollLeft <= 2);
-    wrap.classList.toggle('at-end', chips.scrollLeft >= max - 2);
-  };
-  chips.addEventListener('scroll', updateArrows, { passive: true });
-  chips.addEventListener('wheel', e => {
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    if (chips.scrollWidth <= chips.clientWidth) return;
-    e.preventDefault();
-    chips.scrollLeft += e.deltaY;
-  }, { passive: false });
-  let drag = null, lastDragEnd = 0;
-  chips.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
-    drag = { x: e.clientX, left: chips.scrollLeft, moved: false };
-  });
-  window.addEventListener('pointermove', onDragMove);
-  window.addEventListener('pointerup', onDragEnd);
-  function onDragMove(e) {
-    if (!drag) return;
-    const dx = e.clientX - drag.x;
-    if (Math.abs(dx) > 4) { drag.moved = true; chips.classList.add('dragging'); }
-    if (drag.moved) chips.scrollLeft = drag.left - dx;
-  }
-  function onDragEnd() {
-    if (!drag) return;
-    const moved = drag.moved;
-    drag = null;
-    chips.classList.remove('dragging');
-    if (moved) lastDragEnd = Date.now();
-  }
-  cleanup = () => { window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragEnd); };
-  wrap.querySelector('.left').onclick = () => chips.scrollBy({ left: -chips.clientWidth * 0.7, behavior: 'smooth' });
-  wrap.querySelector('.right').onclick = () => chips.scrollBy({ left: chips.clientWidth * 0.7, behavior: 'smooth' });
-  const selectTopic = id => {
-    dictState.topic = id;
-    draw();
-    const chip = chips.querySelector(`[data-topic="${CSS.escape(id)}"]`);
-    if (chip) chips.scrollTo({ left: chip.offsetLeft - chips.clientWidth / 2 + chip.offsetWidth / 2, behavior: 'smooth' });
-  };
+  const tile = (id, label, hz, py, n, unit, attr) => `<button class="topic-tile" ${attr}="${id}">
+      <span class="tt-hz">${rubyHtml(hz, py)}</span><span class="tt-en">${escapeHtml(label)}</span><span class="tt-n">${n} ${unit}</span></button>`;
+  const wordRow = w => `<a class="d-row" href="#/word/${encodeURIComponent(w.id)}">
+      <span class="d-hz">${rubyHtml(w.hz, w.py)}</span>
+      <span class="d-mid"><span class="d-py">${pinyinHtml(w.py)}</span><span class="d-en">${escapeHtml(w.en)}</span></span>
+      <span class="d-tags">${learned.has(w.id) ? '<span class="learned" title="Learned">●</span>' : ''}${playBtn(w.hz, { cls: 'row-play' })}</span></a>`;
+  const phraseRow = p => `<div class="p-row" data-say="${escapeHtml(p.hz)}">
+      <div class="p-text"><div class="p-zh">${rubyHtml(p.hz, p.py)}</div><div class="p-en">${escapeHtml(p.en)}</div></div>
+      ${playBtn(p.hz, { cls: 'row-play' })}${slowBtn(p.hz)}</div>`;
+  const backBar = (label, title) => `<div class="dict-back"><button class="btn ghost small" data-back>← ${label}</button>${title ? `<div class="dict-title">${title}</div>` : ''}</div>`;
+  const sortSeg = () => `<div class="seg sort-seg"><button data-sort="logical">Logical</button><button data-sort="pinyin">A–Z pinyin</button><button data-sort="english">A–Z English</button></div>`;
+  const wordCount = Object.fromEntries(TOPICS.map(([id]) => [id, DICT.filter(w => w.topic === id).length]));
+  const phraseCount = Object.fromEntries(PHRASE_GROUPS.map(([id]) => [id, PHRASES.filter(p => p.group === id).length]));
 
-  function draw() {
-    view.querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('on', b.dataset.sort === dictState.sort));
-    chips.querySelectorAll('[data-topic]').forEach(b => b.classList.toggle('on', b.dataset.topic === dictState.topic));
-    const q = dictState.q.trim().toLowerCase();
-    const qPlain = stripTones(q).replace(/\s+/g, '');
-
-    // topics whose name matches the search
-    const topicMatches = q.length >= 2 ? TOPICS.filter(([id, label]) => label.toLowerCase().includes(q) || id.includes(q)) : [];
-    const matchedIds = new Set(topicMatches.map(t => t[0]));
-    hits.innerHTML = topicMatches.length
-      ? `<p class="hits-label">Topics</p><div class="char-chips">${topicMatches.map(([id, label]) => {
-          const n = DICT.filter(w => w.topic === id).length;
-          return `<button class="chip topic-hit ${id === dictState.topic ? 'on' : ''}" data-hit="${id}">${escapeHtml(label)} <span class="muted">${n}</span></button>`;
-        }).join('')}</div>`
-      : '';
-
-    let items = DICT.filter(w => !dictState.topic || w.topic === dictState.topic);
-    if (q) {
-      items = items.filter(w => w.hz.includes(q) || w.en.toLowerCase().includes(q)
-        || stripTones(w.py).replace(/\s+/g, '').includes(qPlain) || matchedIds.has(w.topic));
-    }
+  function sortedWords(items, grouped) {
     const logical = dictState.sort === 'logical';
-    const key = w => (dictState.sort === 'english' ? w.en.toLowerCase().replace(/^(to|the|a) /, '') : stripTones(w.py).replace(/\s+/g, ''));
-    if (logical) items.sort((a, b) => a.ord - b.ord);
-    else items.sort((a, b) => key(a).localeCompare(key(b)));
-    if (!items.length) { list.innerHTML = '<p class="muted center">No words found.</p>'; return; }
+    const key = w => (dictState.sort === 'english' ? w.en.toLowerCase().replace(/^(to|the|a) /, '') : norm(w.py));
+    items = [...items].sort(logical ? (a, b) => a.ord - b.ord : (a, b) => key(a).localeCompare(key(b)));
     let html = '', group = '';
     for (const w of items) {
-      const t = TOPICS.find(t => t[0] === w.topic);
-      const g = logical ? (t ? escapeHtml(t[1]) : 'Other') : (key(w)[0]?.toUpperCase() || '#');
-      if (g !== group && !dictState.topic) { group = g; html += `<div class="letter${logical ? ' topic-h' : ''}">${g}</div>`; }
-      html += `<a class="d-row" href="#/word/${encodeURIComponent(w.id)}">
-        <span class="d-hz">${rubyHtml(w.hz, w.py)}</span>
-        <span class="d-mid"><span class="d-py">${pinyinHtml(w.py)}</span><span class="d-en">${escapeHtml(w.en)}</span></span>
-        <span class="d-tags">${learned.has(w.id) ? '<span class="learned" title="Learned">●</span>' : ''}${playBtn(w.hz, { cls: 'row-play' })}</span>
-      </a>`;
+      if (grouped) {
+        const t = TOPICS.find(t => t[0] === w.topic);
+        const g = logical ? (t ? escapeHtml(t[1]) : 'Other') : (key(w)[0]?.toUpperCase() || '#');
+        if (g !== group) { group = g; html += `<div class="letter${logical ? ' topic-h' : ''}">${g}</div>`; }
+      }
+      html += wordRow(w);
     }
-    list.innerHTML = html;
+    return html || '<p class="muted center">No words found.</p>';
   }
 
-  $('.search', view).addEventListener('input', e => { dictState.q = e.target.value; draw(); });
-  view.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-sort]'); if (b) { dictState.sort = b.dataset.sort; draw(); } });
-  chips.addEventListener('click', e => { if (Date.now() - lastDragEnd < 80) return; const b = e.target.closest('[data-topic]'); if (b) selectTopic(b.dataset.topic); });
-  hits.addEventListener('click', e => {
-    const b = e.target.closest('[data-hit]'); if (!b) return;
-    dictState.q = ''; $('.search', view).value = '';
-    selectTopic(b.dataset.hit);
+  function draw() {
+    view.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === dictState.tab));
+    const words = dictState.tab === 'words';
+    search.placeholder = words ? 'Search words or topics' : 'Search phrases or situations';
+    const q = dictState.q.trim().toLowerCase();
+    const qn = norm(q);
+    let html = '';
+
+    if (words) {
+      if (q) {
+        const topics = TOPICS.filter(([id, label, hz, py]) => label.toLowerCase().includes(q) || id.includes(q) || hz.includes(q) || (qn && norm(py).includes(qn)));
+        const items = DICT.filter(w => w.hz.includes(q) || w.en.toLowerCase().includes(q) || (qn && norm(w.py).includes(qn)));
+        if (topics.length) html += `<p class="hits-label">Topics</p><div class="topic-grid">${topics.map(([id, l, hz, py]) => tile(id, l, hz, py, wordCount[id], 'words', 'data-topic')).join('')}</div>`;
+        html += `<p class="hits-label">Words <span class="muted">${items.length}</span></p>${sortedWords(items, false)}`;
+      } else if (dictState.topic) {
+        const t = TOPICS.find(t => t[0] === dictState.topic);
+        html += backBar('All topics', `${rubyHtml(t[2], t[3])} <span>${escapeHtml(t[1])}</span> <span class="muted">${wordCount[t[0]]}</span>`);
+        html += sortSeg() + sortedWords(DICT.filter(w => w.topic === t[0]), false);
+      } else if (dictState.showAll) {
+        html += backBar('Topics', '<span>All words</span>') + sortSeg() + sortedWords(DICT, true);
+      } else {
+        html += `<div class="grid-head"><p class="hits-label">Browse by topic</p><button class="btn ghost small" data-all>All words A–Z</button></div>
+          <div class="topic-grid">${TOPICS.map(([id, l, hz, py]) => tile(id, l, hz, py, wordCount[id], 'words', 'data-topic')).join('')}</div>`;
+      }
+    } else {
+      if (q) {
+        const groups = PHRASE_GROUPS.filter(([id, label, hz, py]) => label.toLowerCase().includes(q) || hz.includes(q) || (qn && norm(py).includes(qn)));
+        const items = PHRASES.filter(p => p.hz.includes(q) || p.en.toLowerCase().includes(q) || (qn && norm(p.py).includes(qn)));
+        if (groups.length) html += `<p class="hits-label">Situations</p><div class="topic-grid">${groups.map(([id, l, hz, py]) => tile(id, l, hz, py, phraseCount[id], 'phrases', 'data-group')).join('')}</div>`;
+        html += `<p class="hits-label">Phrases <span class="muted">${items.length}</span></p>${items.map(phraseRow).join('') || '<p class="muted center">No phrases found.</p>'}`;
+      } else if (dictState.group) {
+        const g = PHRASE_GROUPS.find(g => g[0] === dictState.group);
+        html += backBar('All situations', `${rubyHtml(g[2], g[3])} <span>${escapeHtml(g[1])}</span>`);
+        html += `<p class="muted small">Tap a phrase to hear it. 0.5× plays it slowly.</p>` + PHRASES.filter(p => p.group === g[0]).map(phraseRow).join('');
+      } else {
+        html += `<p class="hits-label">Choose a situation</p><div class="topic-grid">${PHRASE_GROUPS.map(([id, l, hz, py]) => tile(id, l, hz, py, phraseCount[id], 'phrases', 'data-group')).join('')}</div>`;
+      }
+    }
+    body.innerHTML = html;
+    body.querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('on', b.dataset.sort === dictState.sort));
+  }
+
+  search.value = dictState.q;
+  search.addEventListener('input', () => { dictState.q = search.value; draw(); });
+  view.querySelector('.dict-tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-tab]'); if (!b) return;
+    dictState.tab = b.dataset.tab; dictState.q = ''; search.value = ''; draw();
+  });
+  body.addEventListener('click', e => {
+    const t = e.target.closest('[data-topic]');
+    const g = e.target.closest('[data-group]');
+    const sortB = e.target.closest('[data-sort]');
+    if (t) { dictState.topic = t.dataset.topic; dictState.q = ''; search.value = ''; draw(); window.scrollTo(0, 0); }
+    else if (g) { dictState.group = g.dataset.group; dictState.q = ''; search.value = ''; draw(); window.scrollTo(0, 0); }
+    else if (sortB) { dictState.sort = sortB.dataset.sort; draw(); }
+    else if (e.target.closest('[data-all]')) { dictState.showAll = true; draw(); window.scrollTo(0, 0); }
+    else if (e.target.closest('[data-back]')) {
+      if (dictState.tab === 'words') { dictState.topic = ''; dictState.showAll = false; } else dictState.group = '';
+      draw(); window.scrollTo(0, 0);
+    }
   });
   draw();
-  requestAnimationFrame(updateArrows);
 }
 
 function renderWord(id) {

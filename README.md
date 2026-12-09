@@ -11,7 +11,7 @@ Open it in Safari or Chrome and choose **Add to Home Screen**: it then runs full
 - Stroke-order animation and tracing with finger, mouse or Apple Pencil (pressure-sensitive, palm rejection)
 - Exercises: listen → meaning, read → meaning, meaning → hanzi, match pairs, build the sentence, tone recognition
 - Spaced-repetition review deck
-- Dictionary: A–Z by pinyin or English, search, and topic filters (animals, technology, food…)
+- Dictionary: 1,350+ words in 41 topics (browse as a grid, search words and topics, sort logically or A–Z) and 118 beginner phrases in 11 situations
 - Progress saved on the device, with export/import to move between iPad and phone
 
 ## Structure
@@ -23,7 +23,10 @@ sw.js                 service worker (offline cache) — bump VERSION on every r
 css/style.css         all styles
 js/app.js             screens, lesson player, exercises
 js/course.js          course content (modules, lessons, words, patterns, dialogues)
-js/dictionary.js      dictionary words by topic
+js/dictionary.js      dictionary topics and words (more words in js/dictionary-more.js)
+js/phrases.js         beginner phrases by situation
+js/tonehum.js         synthesised tone melodies for the tones lesson
+js/sync.js            progress sync through a private GitHub Gist
 js/writer.js          stroke-order trainer
 js/audio.js           audio playback (recorded files first, then device voice)
 js/storage.js         progress, spaced repetition, settings

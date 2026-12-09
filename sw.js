@@ -1,6 +1,6 @@
 // Service worker: makes the app work offline.
 // Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'v0.2.2';
+const VERSION = 'v0.3.0';
 const CACHE = `zhongwen-${VERSION}`;
 const SHELL = [
   './',
@@ -10,6 +10,8 @@ const SHELL = [
   'js/app.js',
   'js/course.js',
   'js/dictionary.js',
+  'js/dictionary-more.js',
+  'js/phrases.js',
   'js/storage.js',
   'js/audio.js',
   'js/writer.js',
