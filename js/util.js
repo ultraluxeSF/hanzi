@@ -68,11 +68,35 @@ export function rubyHtml(hz, py) {
 }
 
 /** Parse "我:wǒ/是:shì/。" into tokens [{hz, py}] */
+// ---------- The learner's own name ----------
+// Course sentences and phrases are written with the sample name 伊斯坎德尔 (Iskander);
+// they show the learner's chosen Chinese name instead once one is set in Dictionary → My name.
+export const SAMPLE_NAME = { hz: '伊斯坎德尔', py: 'yī sī kǎn dé ěr', en: 'Iskander' };
+let myName = null; // { hz, py, en }
+export function setMyName(n) { myName = n && n.hz ? n : null; }
+export function getMyName() { return myName || SAMPLE_NAME; }
+
+/** Swap the sample name for the learner's name in a hanzi string + its pinyin (one syllable per character). */
+export function personalize(hz, py) {
+  const n = getMyName();
+  if (n === SAMPLE_NAME || !hz.includes(SAMPLE_NAME.hz)) return { hz, py };
+  const samplePy = SAMPLE_NAME.py.toLowerCase();
+  const pyOut = py.replace(new RegExp(samplePy.replace(/ /g, '\\s+'), 'i'), n.py);
+  return { hz: hz.split(SAMPLE_NAME.hz).join(n.hz), py: pyOut };
+}
+export function personalizeEn(en) {
+  const n = getMyName();
+  return n === SAMPLE_NAME || !n.en ? en : en.split(SAMPLE_NAME.en).join(n.en);
+}
+
 export function parseSentence(str) {
+  const n = getMyName();
   return str.split('/').filter(Boolean).map(tok => {
     const idx = tok.indexOf(':');
     if (idx === -1) return { hz: tok, py: '', punct: true };
-    return { hz: tok.slice(0, idx), py: tok.slice(idx + 1) };
+    const hz = tok.slice(0, idx), py = tok.slice(idx + 1);
+    if (hz === SAMPLE_NAME.hz && n !== SAMPLE_NAME) return { hz: n.hz, py: n.py, name: true };
+    return { hz, py, name: hz === SAMPLE_NAME.hz };
   });
 }
 

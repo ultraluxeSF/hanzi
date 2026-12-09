@@ -82,6 +82,7 @@ export const MORE = {
 减 | jiǎn | minus
 等于 | děng yú | equals
 百分之 | bǎi fēn zhī | percent
+号 | hào | number; day of the month
 `,
   measure: `
 条 | tiáo | for long thin things (roads, fish, trousers)
@@ -176,6 +177,10 @@ export const MORE = {
 芒果 | máng guǒ | mango
 石榴 | shí liu | pomegranate
 杏 | xìng | apricot
+买单 | mǎi dān | to pay the bill
+饭 | fàn | meal; cooked rice
+吃饭 | chī fàn | to eat (a meal)
+素菜 | sù cài | vegetable dish
 `,
   cooking: `
 厨师 | chú shī | chef
@@ -320,6 +325,7 @@ export const MORE = {
 急诊 | jí zhěn | emergency (hospital)
 救护车 | jiù hù chē | ambulance
 好多了 | hǎo duō le | much better
+救命 | jiù mìng | help! (emergency)
 `,
   shapes: `
 形状 | xíng zhuàng | shape
@@ -389,6 +395,7 @@ export const MORE = {
 路口 | lù kǒu | crossroads
 过马路 | guò mǎ lù | to cross the road
 到了 | dào le | we're here
+迷路 | mí lù | to get lost
 `,
   places: `
 首都 | shǒu dū | capital city
@@ -506,6 +513,8 @@ export const MORE = {
 蓝牙 | lán yá | Bluetooth
 编程 | biān chéng | programming
 代码 | dài mǎ | code
+电 | diàn | electricity
+没电 | méi diàn | battery is dead
 `,
   internet: `
 互联网 | hù lián wǎng | the internet
@@ -662,6 +671,8 @@ export const MORE = {
 应该 | yīng gāi | should
 可能 | kě néng | maybe; possible
 必须 | bì xū | must
+丢 | diū | to lose (something)
+扫 | sǎo | to sweep; to scan
 `,
   adjectives: `
 重要 | zhòng yào | important
@@ -691,6 +702,7 @@ export const MORE = {
 正确 | zhèng què | correct
 真 | zhēn | real; really
 假 | jiǎ | fake
+坏 | huài | bad; broken
 `,
   adverbs: `
 太 | tài | too

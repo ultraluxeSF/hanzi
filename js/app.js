@@ -1,22 +1,28 @@
 import { MODULES, allLessons, lessonById, courseWords, toWord, SOUND_PY } from './course.js';
 import { TOPICS, buildDictionary } from './dictionary.js';
 import { PHRASE_GROUPS, allPhrases } from './phrases.js';
+import { buildNames } from './namebuilder.js';
 import { store, requestPersistentStorage } from './storage.js';
 import { sync, startAutoSync, TOKEN_URL } from './sync.js';
 import { speak, chineseVoices, hasSpeech } from './audio.js';
 import { Writer } from './writer.js';
 import { humTone, tonePath, toneDuration } from './tonehum.js';
-import { rubyHtml, pinyinHtml, colorizeText, toneContour, parseSentence, sentenceRuby, sentenceText, sentencePinyin, shuffle, sample, escapeHtml, stripTones } from './util.js';
+import { rubyHtml, pinyinHtml, colorizeText, toneContour, parseSentence, setMyName, getMyName, personalize, personalizeEn, SAMPLE_NAME, sentenceRuby, sentenceText, sentencePinyin, shuffle, sample, escapeHtml, stripTones } from './util.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.3.0'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.1'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
-const PHRASES = allPhrases();
+setMyName(store.state.settings.myName);
+let PHRASES = [];
+function refreshPhrases() {
+  PHRASES = allPhrases().map(p => ({ ...p, ...personalize(p.hz, p.py), en: personalizeEn(p.en) }));
+}
+refreshPhrases();
 const WORD_BY_ID = new Map([...DICT, ...COURSE_WORDS].map(w => [w.id, w]));
 let STROKE_CHARS = new Set();
 fetch('data/chars/index.json').then(r => r.json()).then(list => { STROKE_CHARS = new Set(list); }).catch(() => {});
@@ -45,7 +51,7 @@ function route() {
   const inLesson = page === 'lesson' || page === 'session';
   tabs.hidden = inLesson;
   document.body.classList.toggle('in-lesson', inLesson);
-  const tab = { word: 'dictionary', write: 'none', session: 'review', lesson: 'learn' }[page] || page || 'learn';
+  const tab = { word: 'dictionary', phrase: 'dictionary', write: 'none', session: 'review', lesson: 'learn' }[page] || page || 'learn';
   for (const a of tabs.querySelectorAll('a')) a.classList.toggle('active', a.dataset.tab === tab);
   window.scrollTo(0, 0);
   const a = arg ? decodeURIComponent(arg) : '';
@@ -55,6 +61,7 @@ function route() {
     case 'session': return renderReviewSession(a);
     case 'dictionary': return renderDictionary();
     case 'word': return renderWord(a);
+    case 'phrase': return renderPhrase(a);
     case 'write': return renderWritePractice(a, Number(arg2) || 0);
     case 'settings': return renderSettings();
     default: return renderHome();
@@ -422,7 +429,7 @@ function patternStep(p) {
       box.innerHTML = `<div class="card"><p class="kicker">Pattern</p><h2 class="pattern-t">${escapeHtml(p.title)}</h2><p>${colorizeText(p.note)}</p>
         <ul class="examples">${p.examples.map(([s, en]) => {
           const t = parseSentence(s);
-          return `<li><div class="ex-zh">${sentenceRuby(t)}</div><div class="ex-en">${escapeHtml(en)}</div>${playBtn(sentenceText(t))}</li>`;
+          return `<li><div class="ex-zh">${sentenceRuby(t)}</div><div class="ex-en">${escapeHtml(personalizeEn(en))}</div>${playBtn(sentenceText(t))}</li>`;
         }).join('')}</ul></div>`;
       ctx.continueBtn();
     },
@@ -498,7 +505,7 @@ function buildStep(sentence, en, pool) {
     render(box, ctx) {
       const distractors = sample(pool.filter(w => !wordsOnly.some(t => t.hz === w.hz)), 2).map(w => ({ hz: w.hz, py: w.py }));
       const bank = shuffle([...wordsOnly, ...distractors]).map((t, i) => ({ ...t, i }));
-      box.innerHTML = `<div class="card q-card"><p class="q">Build the sentence</p><div class="prompt-en">“${escapeHtml(en)}”</div>
+      box.innerHTML = `<div class="card q-card"><p class="q">Build the sentence</p><div class="prompt-en">“${escapeHtml(personalizeEn(en))}”</div>
         <div class="answer" aria-live="polite"></div>
         <div class="bank">${bank.map(t => `<button class="tile" data-i="${t.i}" data-pos="${wordsOnly.indexOf(wordsOnly.find(w => w.hz === t.hz && w.py === t.py))}">${rubyHtml(t.hz, t.py)}</button>`).join('')}</div>
         <button class="btn check" disabled>Check</button></div>`;
@@ -592,7 +599,7 @@ function dialogueStep(lines) {
         <button class="btn ghost play-all">${ICON.play} Play all</button>
         <ul class="dialogue">${lines.map(([who, s, en]) => {
           const t = parseSentence(s);
-          return `<li class="who-${who}"><span class="who">${who}</span><div class="bubble" data-say="${escapeHtml(sentenceText(t))}"><div class="ex-zh">${sentenceRuby(t)}</div><div class="ex-en">${escapeHtml(en)}</div></div></li>`;
+          return `<li class="who-${who}"><span class="who">${who}</span><div class="bubble" data-say="${escapeHtml(sentenceText(t))}"><div class="ex-zh">${sentenceRuby(t)}</div><div class="ex-en">${escapeHtml(personalizeEn(en))}</div></div></li>`;
         }).join('')}</ul></div>`;
       let stop = false;
       ctx.addCleanup(() => { stop = true; });
@@ -709,7 +716,7 @@ const dictState = { tab: 'words', q: '', topic: '', group: '', sort: 'logical', 
 function renderDictionary() {
   view.innerHTML = `<header class="top"><h1>Dictionary</h1><p class="muted">${DICT.length.toLocaleString('en')} words · ${PHRASES.length} phrases</p></header>
     <div class="dict-tools">
-      <div class="seg dict-tabs"><button data-tab="words">Words</button><button data-tab="phrases">Phrases</button></div>
+      <div class="seg dict-tabs"><button data-tab="words">Words</button><button data-tab="phrases">Phrases</button><button data-tab="name">My name</button></div>
       <input class="search" type="search" autocomplete="off" autocapitalize="off">
     </div>
     <div class="dict-body"></div>`;
@@ -724,9 +731,9 @@ function renderDictionary() {
       <span class="d-hz">${rubyHtml(w.hz, w.py)}</span>
       <span class="d-mid"><span class="d-py">${pinyinHtml(w.py)}</span><span class="d-en">${escapeHtml(w.en)}</span></span>
       <span class="d-tags">${learned.has(w.id) ? '<span class="learned" title="Learned">●</span>' : ''}${playBtn(w.hz, { cls: 'row-play' })}</span></a>`;
-  const phraseRow = p => `<div class="p-row" data-say="${escapeHtml(p.hz)}">
+  const phraseRow = p => `<a class="p-row" href="#/phrase/${encodeURIComponent(p.id)}">
       <div class="p-text"><div class="p-zh">${rubyHtml(p.hz, p.py)}</div><div class="p-en">${escapeHtml(p.en)}</div></div>
-      ${playBtn(p.hz, { cls: 'row-play' })}${slowBtn(p.hz)}</div>`;
+      ${playBtn(p.hz, { cls: 'row-play' })}</a>`;
   const backBar = (label, title) => `<div class="dict-back"><button class="btn ghost small" data-back>← ${label}</button>${title ? `<div class="dict-title">${title}</div>` : ''}</div>`;
   const sortSeg = () => `<div class="seg sort-seg"><button data-sort="logical">Logical</button><button data-sort="pinyin">A–Z pinyin</button><button data-sort="english">A–Z English</button></div>`;
   const wordCount = Object.fromEntries(TOPICS.map(([id]) => [id, DICT.filter(w => w.topic === id).length]));
@@ -750,6 +757,8 @@ function renderDictionary() {
 
   function draw() {
     view.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === dictState.tab));
+    search.hidden = dictState.tab === 'name';
+    if (dictState.tab === 'name') { renderNameBuilder(body); return; }
     const words = dictState.tab === 'words';
     search.placeholder = words ? 'Search words or topics' : 'Search phrases or situations';
     const q = dictState.q.trim().toLowerCase();
@@ -781,7 +790,7 @@ function renderDictionary() {
       } else if (dictState.group) {
         const g = PHRASE_GROUPS.find(g => g[0] === dictState.group);
         html += backBar('All situations', `${rubyHtml(g[2], g[3])} <span>${escapeHtml(g[1])}</span>`);
-        html += `<p class="muted small">Tap a phrase to hear it. 0.5× plays it slowly.</p>` + PHRASES.filter(p => p.group === g[0]).map(phraseRow).join('');
+        html += `<p class="muted small">Tap a phrase to see it word by word. The speaker plays it.</p>` + PHRASES.filter(p => p.group === g[0]).map(phraseRow).join('');
       } else {
         html += `<p class="hits-label">Choose a situation</p><div class="topic-grid">${PHRASE_GROUPS.map(([id, l, hz, py]) => tile(id, l, hz, py, phraseCount[id], 'phrases', 'data-group')).join('')}</div>`;
       }
@@ -808,6 +817,149 @@ function renderDictionary() {
       if (dictState.tab === 'words') { dictState.topic = ''; dictState.showAll = false; } else dictState.group = '';
       draw(); window.scrollTo(0, 0);
     }
+  });
+  draw();
+}
+
+// ---------- Phrase detail: the sentence, word by word ----------
+const CJK_RE = /[㐀-鿿]/;
+const DICT_BY_HZ = (() => {
+  const m = new Map();
+  for (const w of DICT) { if (!m.has(w.hz)) m.set(w.hz, []); m.get(w.hz).push(w); }
+  return m;
+})();
+
+/** Split a phrase into dictionary words (longest match first). Unknown runs (e.g. names) stay together. */
+function segmentPhrase(p) {
+  const chars = [...p.hz];
+  const syls = p.py.split(/\s+/).filter(Boolean);
+  const out = [];
+  let i = 0, si = 0, unknown = null;
+  const flush = () => { if (unknown) { out.push(unknown); unknown = null; } };
+  const name = [...getMyName().hz];
+  while (i < chars.length) {
+    if (!CJK_RE.test(chars[i])) { flush(); out.push({ punct: true, hz: chars[i] }); i++; continue; }
+    if (name.length && chars.slice(i, i + name.length).join('') === name.join('')) {
+      flush();
+      out.push({ hz: name.join(''), py: syls.slice(si, si + name.length).join(' '), isName: true });
+      i += name.length; si += name.length; continue;
+    }
+    let len = 0, entry = null;
+    for (let L = Math.min(8, chars.length - i); L >= 1; L--) {
+      const sub = chars.slice(i, i + L);
+      if (sub.some(c => !CJK_RE.test(c))) continue;
+      const cands = DICT_BY_HZ.get(sub.join(''));
+      if (cands) {
+        const py = syls.slice(si, si + L).join(' ');
+        entry = cands.find(w => stripTones(w.py) === stripTones(py)) || cands[0];
+        len = L;
+        break;
+      }
+    }
+    if (entry) {
+      flush();
+      out.push({ hz: chars.slice(i, i + len).join(''), py: syls.slice(si, si + len).join(' '), word: entry });
+      i += len; si += len;
+    } else {
+      unknown = unknown || { hz: '', py: '' };
+      unknown.hz += chars[i];
+      unknown.py = (unknown.py ? unknown.py + ' ' : '') + syls[si];
+      i++; si++;
+    }
+  }
+  flush();
+  return out;
+}
+
+function renderPhrase(id) {
+  const p = PHRASES.find(x => x.id === id);
+  if (!p) { location.hash = '#/dictionary'; return; }
+  const group = PHRASE_GROUPS.find(g => g[0] === p.group);
+  const inGroup = PHRASES.filter(x => x.group === p.group);
+  const idx = inGroup.indexOf(p);
+  const prev = inGroup[idx - 1], next = inGroup[idx + 1];
+  const parts = segmentPhrase(p).filter(s => !s.punct);
+  view.innerHTML = `<header class="top"><a class="back" href="#/dictionary">← ${escapeHtml(group?.[1] || 'Dictionary')}</a>
+      <span class="muted small">${idx + 1} / ${inGroup.length}</span></header>
+    <div class="card phrase-card">
+      <div class="pc-zh">${rubyHtml(p.hz, p.py)}</div>
+      <div class="pc-py">${pinyinHtml(p.py)}</div>
+      <div class="pc-en">${escapeHtml(p.en)}</div>
+      <div class="row-c">${playBtn(p.hz, { cls: 'big' })}${slowBtn(p.hz)}</div>
+    </div>
+    <h2 class="section-t">Word by word</h2>
+    <div class="breakdown">${parts.map(s => {
+      const inner = `<span class="bd-hz">${rubyHtml(s.hz, s.py)}</span>
+        <span class="bd-mid"><span class="bd-py">${pinyinHtml(s.py)}</span><span class="bd-en">${s.word ? escapeHtml(s.word.en) : `<em>${s.isName ? 'your name' : 'name'}</em>`}</span></span>
+        ${playBtn(s.hz, { cls: 'row-play' })}`;
+      return s.word ? `<a class="bd-row" href="#/word/${encodeURIComponent(s.word.id)}">${inner}</a>` : `<div class="bd-row">${inner}</div>`;
+    }).join('')}</div>
+    <div class="w-nav phrase-nav">
+      ${prev ? `<a class="btn ghost" href="#/phrase/${encodeURIComponent(prev.id)}">← Previous</a>` : '<span></span>'}
+      ${next ? `<a class="btn ghost" href="#/phrase/${encodeURIComponent(next.id)}">Next →</a>` : '<span></span>'}
+    </div>`;
+  setTimeout(() => speak(p.hz), 250);
+}
+
+// ---------- Chinese name builder (Dictionary → My name) ----------
+function renderNameBuilder(body) {
+  const st = store.state.settings;
+  body.innerHTML = `<div class="card name-card">
+      <p class="kicker">Your Chinese name</p>
+      <p class="muted small">Chinese names are short: a one-character surname first, then a one- or two-character given name. Type your name in English or Russian letters.</p>
+      <div class="name-form">
+        <label>First name<input class="search name-first" autocomplete="given-name" value="${escapeHtml(st.nameFirst || '')}" placeholder="e.g. Iskander"></label>
+        <label>Last name <span class="muted">(optional)</span><input class="search name-last" autocomplete="family-name" value="${escapeHtml(st.nameLast || '')}" placeholder="e.g. Karimov"></label>
+      </div>
+    </div>
+    <div class="name-results"></div>`;
+  const out = body.querySelector('.name-results');
+  const first = body.querySelector('.name-first'), last = body.querySelector('.name-last');
+  const draw = () => {
+    store.setSetting('nameFirst', first.value.trim());
+    store.setSetting('nameLast', last.value.trim());
+    const r = first.value.trim() ? buildNames(first.value, last.value) : null;
+    const mine = store.state.settings.myName;
+    const useBtn = (hz, py) => mine && mine.hz === hz
+      ? `<span class="btn small chosen">${ICON.check} Your name</span>`
+      : `<button class="btn primary small use-name" data-use="${escapeHtml(hz)}" data-use-py="${escapeHtml(py)}" type="button">Use as my name</button>`;
+    const current = mine ? `<div class="card name-current"><span class="muted small">Your name in phrases and lessons</span>
+        <div class="no-head"><span class="no-hz">${rubyHtml(mine.hz, mine.py)}</span>${playBtn(mine.hz)}</div>
+        <button class="btn ghost small" data-reset-name type="button">Go back to the sample name (伊斯坎德尔)</button></div>` : '';
+    if (!r) { out.innerHTML = current + '<p class="muted center small">Your name options will appear here.</p>'; return; }
+    const card = (v, i) => `<div class="card name-opt">
+        <div class="no-head"><span class="no-hz">${rubyHtml(v.hz, v.py)}</span>${playBtn(v.hz)}</div>
+        <div class="no-py">${pinyinHtml(v.py)}</div>
+        <ul class="no-parts">${v.parts.map(p => `<li><span class="np-hz">${escapeHtml(p.hz)}</span> <span class="np-py">${pinyinHtml(p.py)}</span> <span class="muted">${escapeHtml(p.meaning)}</span></li>`).join('')}</ul>
+        <div class="row-c wrap">${useBtn(v.hz, v.py)}<a class="btn ghost small" href="#/write/${encodeURIComponent(v.hz)}/0">${ICON.pen} Write it</a>
+          <button class="btn ghost small" data-copy="${escapeHtml(v.hz)}" type="button">Copy</button></div>
+        ${i === 0 ? `<p class="no-intro">${rubyHtml('我叫', 'wǒ jiào')}${rubyHtml(v.hz, v.py)}。 <span class="muted small">"My name is ${escapeHtml(v.py)}."</span> ${playBtn('我叫' + v.hz)}</p>` : ''}
+      </div>`;
+    const fullHz = r.full.hz + (r.fullLast ? '·' + r.fullLast.hz : '');
+    const fullPy = r.full.py + (r.fullLast ? ' · ' + r.fullLast.py : '');
+    out.innerHTML = `${current}<p class="hits-label">Short Chinese names</p>
+      <div class="name-grid">${r.variants.map(card).join('')}</div>
+      ${!last.value.trim() ? '<p class="muted small">Add your last name to get a Chinese surname as well.</p>' : ''}
+      <p class="hits-label">Full sound spelling</p>
+      <div class="card name-full"><div class="no-head"><span class="no-hz">${rubyHtml(r.full.hz, r.full.py)}${r.fullLast ? '<span class="punct">·</span>' + rubyHtml(r.fullLast.hz, r.fullLast.py) : ''}</span>${playBtn(fullHz.replace('·', ''))}</div>
+        <div class="no-py">${fullPy.split(' ').map(x => (x === '·' ? '·' : pinyinHtml(x))).join(' ')}</div>
+        <div class="row-c wrap">${useBtn(r.full.hz, r.full.py)}</div>
+        <p class="muted small">This is how foreign names are written in Chinese news and documents: sound by sound, without meaning. It's accurate but long, so for everyday use most people pick a short name like the ones above.</p></div>`;
+  };
+  let t;
+  body.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 150); }));
+  out.addEventListener('click', async e => {
+    const use = e.target.closest('[data-use]');
+    if (use) {
+      const raw = first.value.trim();
+      const en = raw ? raw[0].toUpperCase() + raw.slice(1) : '';
+      const n = { hz: use.dataset.use, py: use.dataset.usePy, en };
+      store.setSetting('myName', n); setMyName(n); refreshPhrases();
+      toast(`Phrases and lessons now use ${n.hz}`); draw(); return;
+    }
+    if (e.target.closest('[data-reset-name]')) { store.setSetting('myName', null); setMyName(null); refreshPhrases(); draw(); return; }
+    const b = e.target.closest('[data-copy]'); if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied ' + b.dataset.copy); } catch { toast(b.dataset.copy); }
   });
   draw();
 }
