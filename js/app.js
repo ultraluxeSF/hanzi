@@ -11,7 +11,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.2.1'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.2.2'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -239,7 +239,7 @@ function buildToneSteps(lesson) {
           kicker: round.title,
           prompt: `<p class="q">Which melody do you hear?</p><button class="play big prompt-hum" data-hum="${target}" aria-label="Play the melody">${SPEAKER}</button>`,
           autohum: target,
-          options: opts.map(t => ({ html: `${humSvg(t, 'opt-hum')}<span class="opt-label t${t}">${TONE_NAMES[t]}</span>`, correct: t === target, preview: { hum: t } })),
+          options: opts.map(t => ({ html: `${humSvg(t, 'opt-hum')}<span class="opt-label t${t}">${TONE_NAMES[t]}</span>`, correct: t === target, sound: { hum: t } })),
           reveal: `<span class="t${target}">It was the ${TONE_NAMES[target]}</span> <button class="play" data-hum="${target}">${SPEAKER}</button>`,
         }));
       } else {
@@ -248,7 +248,7 @@ function buildToneSteps(lesson) {
           kicker: round.title,
           prompt: `<p class="q">Which tone do you hear?</p>${playBtn(target, { cls: 'big' })}<div class="row-c">${slowBtn(target)}</div>`,
           autoplay: target,
-          options: opts.map(c => ({ html: `<span class="py-big">${pinyinHtml(SOUND_PY[c])}</span><span class="opt-label t${toneOfChar(c)}">${TONE_NAMES[toneOfChar(c)]}</span>`, correct: c === target, preview: { say: c } })),
+          options: opts.map(c => ({ html: `<span class="py-big">${pinyinHtml(SOUND_PY[c])}</span><span class="opt-label t${toneOfChar(c)}">${TONE_NAMES[toneOfChar(c)]}</span>`, correct: c === target, sound: { say: c } })),
           reveal: `It was ${rubyHtml(target, SOUND_PY[target])} <span class="t${t}">${TONE_NAMES[t]}</span> ${playBtn(target)}`,
         }));
       }
@@ -308,7 +308,7 @@ function buildSoundSteps(lesson) {
       ex.push(mcqStep({
         prompt: `<p class="q">Which tone do you hear?</p>${playBtn(target, { cls: 'big' })}`,
         autoplay: target,
-        options: set.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, preview: { say: c } })),
+        options: set.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, sound: { say: c } })),
         reveal: `${rubyHtml(target, SOUND_PY[target])}`,
       }));
     }
@@ -318,7 +318,7 @@ function buildSoundSteps(lesson) {
     ex.push(mcqStep({
       prompt: `<p class="q">Which one do you hear?</p>${playBtn(target, { cls: 'big' })}`,
       autoplay: target,
-      options: pair.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, preview: { say: c } })),
+      options: pair.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, sound: { say: c } })),
       reveal: rubyHtml(target, SOUND_PY[target]),
     }));
   }
@@ -337,7 +337,7 @@ function buildSoundSteps(lesson) {
     ex.push(mcqStep({
       prompt: `<p class="q">Which sound is it?</p>${playBtn(target[1], { cls: 'big' })}`,
       autoplay: target[1],
-      options: shuffle([target, ...others]).map(s => ({ html: pinyinHtml(s[0]), correct: s === target, preview: { say: s[1] } })),
+      options: shuffle([target, ...others]).map(s => ({ html: pinyinHtml(s[0]), correct: s === target, sound: { say: s[1] } })),
       reveal: `${rubyHtml(target[1], target[0])} <span class="muted">${escapeHtml(target[2])}</span>`,
     }));
   }
@@ -432,8 +432,9 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
     kind: 'mcq', scored: true, review,
     render(box, ctx) {
       q = { ...q, options: shuffle(q.options) }; // new order on every attempt
-      const optHtml = (o, i) => o.preview
-        ? `<div class="opt-wrap"><button class="opt" data-i="${i}">${o.html}</button><button class="opt-play" ${o.preview.hum ? `data-hum="${o.preview.hum}"` : `data-say="${escapeHtml(o.preview.say)}"`} aria-label="Listen to this option">${SPEAKER}</button></div>`
+      // Options with a sound get a speaker that appears only AFTER answering, to compare (never before: that would give the answer away)
+      const optHtml = (o, i) => o.sound
+        ? `<div class="opt-wrap"><button class="opt" data-i="${i}">${o.html}</button><button class="opt-play" hidden ${o.sound.hum ? `data-hum="${o.sound.hum}"` : `data-say="${escapeHtml(o.sound.say)}"`} aria-label="Listen to this option">${SPEAKER}</button></div>`
         : `<button class="opt" data-i="${i}">${o.html}</button>`;
       box.innerHTML = `<div class="card q-card">${warmup ? '<p class="kicker">Warm-up review</p>' : ''}${q.kicker ? `<p class="kicker">${escapeHtml(q.kicker)}</p>` : ''}${q.prompt}
         <div class="options ${q.options.length === 2 ? 'two' : ''} ${q.options.length === 3 ? 'three' : ''}">${q.options.map(optHtml).join('')}</div></div>`;
@@ -448,6 +449,7 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
         answered = true;
         const ok = o.correct;
         b.classList.add(ok ? 'right' : 'wrong');
+        box.querySelectorAll('.opt-play').forEach(x => { x.hidden = false; });
         if (!ok) box.querySelectorAll('.opt').forEach((x, i) => q.options[i].correct && x.classList.add('right'));
         if (q.sayAfter && ok) speak(q.sayAfter);
         ctx.feedback(ok, typeof q.reveal === 'function' ? q.reveal(o) : q.reveal);

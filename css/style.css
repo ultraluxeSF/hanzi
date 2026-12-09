@@ -368,6 +368,8 @@ rt { font-family: var(--ui-font); font-size: 0.42em; font-weight: 500; letter-sp
 .opt-wrap .opt { padding: 40px 10px 14px; }
 .opt-play { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
 .opt-play svg { width: 18px; height: 18px; }
+.opt-play[hidden] { display: none; }
+.opt-wrap .opt:has(+ .opt-play[hidden]) { padding-top: 14px; }
 .opt .opt-hum { width: 80%; max-width: 150px; display: block; margin: 4px auto 2px; }
 .opt-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 2px; }
 .tone-colors .opt-label.t1 { color: var(--t1); } .tone-colors .opt-label.t2 { color: var(--t2); }
