@@ -4,13 +4,14 @@ import { store, requestPersistentStorage } from './storage.js';
 import { sync, startAutoSync, TOKEN_URL } from './sync.js';
 import { speak, chineseVoices, hasSpeech } from './audio.js';
 import { Writer } from './writer.js';
+import { humTone, tonePath, toneDuration } from './tonehum.js';
 import { rubyHtml, pinyinHtml, colorizeText, toneContour, parseSentence, sentenceRuby, sentenceText, sentencePinyin, shuffle, sample, escapeHtml, stripTones } from './util.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.2.0'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.2.1'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -80,9 +81,30 @@ function slowBtn(hz) {
 }
 
 view.addEventListener('click', e => {
+  const h = e.target.closest('[data-hum]');
+  if (h) { e.preventDefault(); e.stopPropagation(); playHum(Number(h.dataset.hum), h); return; }
   const b = e.target.closest('[data-say]');
   if (b) { e.preventDefault(); e.stopPropagation(); speak(b.dataset.say, b.dataset.slow ? { slow: true } : {}); }
 });
+
+/** Hum a tone melody and, if the element holds a tone line, draw it along with the sound. */
+function playHum(tone, elm) {
+  const line = elm?.querySelector('.hum-line') || elm?.closest('.meet-card')?.querySelector('.hum-line');
+  if (line) {
+    const len = line.getTotalLength() + 2;
+    line.style.strokeDasharray = `${len} ${len}`;
+    line.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: toneDuration(tone), easing: 'linear', fill: 'forwards' });
+  }
+  return humTone(tone);
+}
+
+const TONE_NAMES = { 1: '1st tone', 2: '2nd tone', 3: '3rd tone', 4: '4th tone', 5: 'neutral' };
+/** Big tone line used on cards and options (viewBox 0 0 120 60). */
+function humSvg(tone, cls = '') {
+  return `<svg class="hum-svg t${tone} ${cls}" viewBox="0 0 120 60" aria-hidden="true">
+    ${[1, 2, 3, 4, 5].map(l => `<line x1="6" x2="114" y1="${54 - (l - 1) * 11.5}" y2="${54 - (l - 1) * 11.5}" class="tc-grid"/>`).join('')}
+    <path class="hum-line" d="${tonePath(tone)}" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
 
 function wordsUpTo(lessonId) {
   const out = [];
@@ -156,7 +178,7 @@ function renderLesson(id) {
   runPlayer(steps, {
     title: `${lesson.id} · ${lesson.title}`,
     onFinish: ({ accuracy }) => {
-      const ids = lesson.kind === 'sounds' ? [] : (lesson.words || []).map(w => w[0]);
+      const ids = lesson.kind === 'sounds' || lesson.kind === 'tones' ? [] : (lesson.words || []).map(w => w[0]);
       store.completeLesson(lesson.id, accuracy, ids);
       const nxt = nextLesson();
       return { lesson, accuracy, next: nxt };
@@ -165,6 +187,7 @@ function renderLesson(id) {
 }
 
 function buildLessonSteps(lesson) {
+  if (lesson.kind === 'tones') return buildToneSteps(lesson);
   if (lesson.kind === 'sounds') return buildSoundSteps(lesson);
   if (lesson.kind === 'review') return buildReviewLessonSteps(lesson);
 
@@ -198,6 +221,77 @@ function buildLessonSteps(lesson) {
   return steps;
 }
 
+// ----- Lesson 0.1: tones, step by step -----
+function buildToneSteps(lesson) {
+  const steps = [];
+  const tipRow = ([k, v, tone]) => `<dt class="tone-dt t${tone}">${toneContour(tone)}<span>${escapeHtml(k)}</span></dt><dd>${colorizeText(v)}</dd>`;
+  steps.push(infoStep(`<p class="kicker">Sounds</p><h2>${escapeHtml(lesson.title)}</h2><p>${colorizeText(lesson.intro)}</p>
+    <dl class="tips">${lesson.tips.map(tipRow).join('')}</dl>
+    <p class="muted small color-note">${escapeHtml(lesson.colorNote)}</p>`));
+  steps.push(meetTonesStep(lesson.meet));
+
+  const toneOfChar = c => toneOfSyl(SOUND_PY[c]);
+  for (const round of lesson.rounds) {
+    steps.push(infoStep(`<p class="kicker">${escapeHtml(round.title)}</p><p>${escapeHtml(round.note)}</p>`));
+    for (const [target, opts] of round.qs) {
+      if (round.hum) {
+        steps.push(mcqStep({
+          kicker: round.title,
+          prompt: `<p class="q">Which melody do you hear?</p><button class="play big prompt-hum" data-hum="${target}" aria-label="Play the melody">${SPEAKER}</button>`,
+          autohum: target,
+          options: opts.map(t => ({ html: `${humSvg(t, 'opt-hum')}<span class="opt-label t${t}">${TONE_NAMES[t]}</span>`, correct: t === target, preview: { hum: t } })),
+          reveal: `<span class="t${target}">It was the ${TONE_NAMES[target]}</span> <button class="play" data-hum="${target}">${SPEAKER}</button>`,
+        }));
+      } else {
+        const t = toneOfChar(target);
+        steps.push(mcqStep({
+          kicker: round.title,
+          prompt: `<p class="q">Which tone do you hear?</p>${playBtn(target, { cls: 'big' })}<div class="row-c">${slowBtn(target)}</div>`,
+          autoplay: target,
+          options: opts.map(c => ({ html: `<span class="py-big">${pinyinHtml(SOUND_PY[c])}</span><span class="opt-label t${toneOfChar(c)}">${TONE_NAMES[toneOfChar(c)]}</span>`, correct: c === target, preview: { say: c } })),
+          reveal: `It was ${rubyHtml(target, SOUND_PY[target])} <span class="t${t}">${TONE_NAMES[t]}</span> ${playBtn(target)}`,
+        }));
+      }
+    }
+  }
+  return steps;
+}
+
+function toneOfSyl(py) {
+  for (const [t, marks] of Object.entries({ 1: 'āēīōūǖ', 2: 'áéíóúǘ', 3: 'ǎěǐǒǔǚ', 4: 'àèìòùǜ' })) if ([...py].some(c => marks.includes(c))) return Number(t);
+  return 5;
+}
+
+function meetTonesStep(meet) {
+  return {
+    kind: 'info',
+    render(box, ctx) {
+      box.innerHTML = `<div class="card"><p class="kicker">Meet the tones</p>
+        <p class="muted">Tap each card to hear its melody, then the real syllables. Move your hand with the line: it really helps.</p>
+        <button class="btn ghost play-all-tones">${ICON.play} Play all four melodies</button>
+        <div class="meet-grid">${[1, 2, 3, 4].map(t => `<div class="meet-card t${t}">
+          <button class="meet-hum" data-hum="${t}" aria-label="Play the ${TONE_NAMES[t]} melody">${humSvg(t)}</button>
+          <div class="meet-name t${t}">${TONE_NAMES[t]}</div>
+          <p class="meet-hint">${escapeHtml(meet[t].hint)}</p>
+          <div class="meet-ex">${meet[t].examples.map(([py, hz, en]) => `<button class="chip meet-say" data-say="${hz}"><span class="t${t}">${escapeHtml(py)}</span> <span class="muted">${escapeHtml(en)}</span></button>`).join('')}</div>
+        </div>`).join('')}</div></div>`;
+      let stop = false;
+      ctx.addCleanup(() => { stop = true; });
+      box.querySelector('.play-all-tones').onclick = async () => {
+        for (const t of [1, 2, 3, 4]) {
+          if (stop) return;
+          const card = box.querySelector(`.meet-card.t${t}`);
+          card.classList.add('playing');
+          await playHum(t, card);
+          await new Promise(r => setTimeout(r, 450));
+          card.classList.remove('playing');
+        }
+      };
+      ctx.continueBtn("I've listened, let's practise");
+    },
+  };
+}
+
 function buildSoundSteps(lesson) {
   const steps = [];
   const tipRow = ([k, v, tone]) => tone
@@ -214,7 +308,7 @@ function buildSoundSteps(lesson) {
       ex.push(mcqStep({
         prompt: `<p class="q">Which tone do you hear?</p>${playBtn(target, { cls: 'big' })}`,
         autoplay: target,
-        options: set.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, say: c })),
+        options: set.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, preview: { say: c } })),
         reveal: `${rubyHtml(target, SOUND_PY[target])}`,
       }));
     }
@@ -224,7 +318,7 @@ function buildSoundSteps(lesson) {
     ex.push(mcqStep({
       prompt: `<p class="q">Which one do you hear?</p>${playBtn(target, { cls: 'big' })}`,
       autoplay: target,
-      options: pair.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, say: c })),
+      options: pair.map(c => ({ html: pinyinHtml(SOUND_PY[c]), correct: c === target, preview: { say: c } })),
       reveal: rubyHtml(target, SOUND_PY[target]),
     }));
   }
@@ -243,7 +337,7 @@ function buildSoundSteps(lesson) {
     ex.push(mcqStep({
       prompt: `<p class="q">Which sound is it?</p>${playBtn(target[1], { cls: 'big' })}`,
       autoplay: target[1],
-      options: shuffle([target, ...others]).map(s => ({ html: pinyinHtml(s[0]), correct: s === target, say: s[1] })),
+      options: shuffle([target, ...others]).map(s => ({ html: pinyinHtml(s[0]), correct: s === target, preview: { say: s[1] } })),
       reveal: `${rubyHtml(target[1], target[0])} <span class="muted">${escapeHtml(target[2])}</span>`,
     }));
   }
@@ -338,9 +432,13 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
     kind: 'mcq', scored: true, review,
     render(box, ctx) {
       q = { ...q, options: shuffle(q.options) }; // new order on every attempt
-      box.innerHTML = `<div class="card q-card">${warmup ? '<p class="kicker">Warm-up review</p>' : ''}${q.prompt}
-        <div class="options ${q.options.length === 2 ? 'two' : ''}">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${o.html}</button>`).join('')}</div></div>`;
+      const optHtml = (o, i) => o.preview
+        ? `<div class="opt-wrap"><button class="opt" data-i="${i}">${o.html}</button><button class="opt-play" ${o.preview.hum ? `data-hum="${o.preview.hum}"` : `data-say="${escapeHtml(o.preview.say)}"`} aria-label="Listen to this option">${SPEAKER}</button></div>`
+        : `<button class="opt" data-i="${i}">${o.html}</button>`;
+      box.innerHTML = `<div class="card q-card">${warmup ? '<p class="kicker">Warm-up review</p>' : ''}${q.kicker ? `<p class="kicker">${escapeHtml(q.kicker)}</p>` : ''}${q.prompt}
+        <div class="options ${q.options.length === 2 ? 'two' : ''} ${q.options.length === 3 ? 'three' : ''}">${q.options.map(optHtml).join('')}</div></div>`;
       if (q.autoplay) setTimeout(() => speak(q.autoplay), 300);
+      if (q.autohum) setTimeout(() => playHum(q.autohum, box.querySelector('.prompt-hum')), 300);
       let answered = false;
       box.querySelector('.options').addEventListener('click', e => {
         const b = e.target.closest('.opt');
@@ -352,7 +450,7 @@ function mcqStep(q, { review = null, warmup = false } = {}) {
         b.classList.add(ok ? 'right' : 'wrong');
         if (!ok) box.querySelectorAll('.opt').forEach((x, i) => q.options[i].correct && x.classList.add('right'));
         if (q.sayAfter && ok) speak(q.sayAfter);
-        ctx.feedback(ok, q.reveal);
+        ctx.feedback(ok, typeof q.reveal === 'function' ? q.reveal(o) : q.reveal);
       });
     },
   };
@@ -555,7 +653,7 @@ function runPlayer(steps, { title, onFinish, onAnswer }) {
         if (!attempted.has(step.uid)) { attempted.add(step.uid); if (ok) firstTryRight++; }
         if (step.review) { store.review(step.review, ok); }
         onAnswer?.(step, ok);
-        if (!ok && !silentWrong) queue.push({ ...step }); // try again at the end
+        if (!ok && !silentWrong && !step.retry) queue.push({ ...step, retry: true }); // one more try at the end
         foot.className = `p-foot fb ${ok ? 'ok' : 'no'}`;
         foot.innerHTML = `<div class="fb-msg"><strong>${ok ? pick(['Correct!', 'Nice!', 'Great!', '对! Right!']) : silentWrong ? 'Done, a few slips' : 'Not quite'}</strong>${reveal && !ok ? `<div class="fb-reveal">${reveal}</div>` : ''}</div>
           <button class="btn primary next">Continue</button>`;

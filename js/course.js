@@ -19,8 +19,8 @@ export const MODULES = [
     goal: 'Hear and say the four tones and the main sounds of Mandarin.',
     lessons: [
       {
-        id: '0.1', kind: 'sounds', title: 'The four tones',
-        intro: 'Mandarin has four tones plus a light "neutral" tone. The same syllable with a different tone is a different word.',
+        id: '0.1', kind: 'tones', title: 'The four tones',
+        intro: 'Mandarin has four tones plus a light "neutral" tone. A tone is the melody of a syllable: the same sound with a different melody is a different word. You don\'t need to get them all at once: we start with the melodies alone, then hear them in real syllables.',
         tips: [
           ['1st tone  ˉ', 'High and flat, like singing a long note: mā', 1],
           ['2nd tone  ˊ', 'Rising, like asking "huh?": má', 2],
@@ -29,12 +29,29 @@ export const MODULES = [
           ['Neutral', 'Short and light, no tone mark: ma', 5],
         ],
         colorNote: 'Each tone has its own colour throughout the app: 1st red, 2nd green, 3rd blue, 4th purple, neutral grey.',
+        // gestures that help the ear: move your hand with the melody
+        meet: {
+          1: { name: '1st tone', hint: 'Stay high and steady. Hand moves straight across.', examples: [['mā', '妈', 'mum'], ['bā', '八', 'eight']] },
+          2: { name: '2nd tone', hint: 'Go up, like a surprised "huh?". Hand moves up.', examples: [['má', '麻', 'hemp'], ['shí', '十', 'ten']] },
+          3: { name: '3rd tone', hint: 'Drop low, then come back up. Hand dips like a tick.', examples: [['mǎ', '马', 'horse'], ['bǎ', '把', 'to hold']] },
+          4: { name: '4th tone', hint: 'Fall fast and firm, like "No!". Hand chops down.', examples: [['mà', '骂', 'to scold'], ['bà', '爸', 'dad']] },
+        },
         sounds: [
           ['mā', '妈', 'mum'], ['má', '麻', 'hemp'], ['mǎ', '马', 'horse'], ['mà', '骂', 'to scold'], ['ma', '吗', 'question word'],
           ['shī', '诗', 'poem'], ['shí', '十', 'ten'], ['shǐ', '使', 'to use'], ['shì', '是', 'to be'],
           ['bā', '八', 'eight'], ['bá', '拔', 'to pull'], ['bǎ', '把', 'to hold'], ['bà', '爸', 'dad'],
         ],
-        toneSets: [['妈', '麻', '马', '骂'], ['诗', '十', '使', '是'], ['八', '拔', '把', '爸']],
+        // rounds get harder step by step: melodies with 2 choices, syllables with 2, 3, then 4 choices
+        rounds: [
+          { title: 'Round 1: melodies only', note: 'Just the melody, no words. Which shape do you hear? You can play each option before you answer.', hum: true,
+            qs: [[1, [1, 4]], [4, [2, 4]], [2, [2, 3]], [3, [1, 3]]] },
+          { title: 'Round 2: real syllables, two choices', note: 'Now the melody inside a real syllable. Tap the small speaker on an option to compare.',
+            qs: [['妈', ['妈', '骂']], ['麻', ['麻', '马']], ['是', ['诗', '是']], ['八', ['八', '把']]] },
+          { title: 'Round 3: three choices', note: 'One more option to tell apart.',
+            qs: [['爸', ['八', '拔', '爸']], ['马', ['妈', '麻', '马']]] },
+          { title: 'Round 4: all four tones', note: 'The full set. Use the speakers to compare as much as you like.',
+            qs: [['十', ['诗', '十', '使', '是']], ['骂', ['妈', '麻', '马', '骂']]] },
+        ],
       },
       {
         id: '0.2', kind: 'sounds', title: 'Simple vowels',

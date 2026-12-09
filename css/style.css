@@ -342,3 +342,36 @@ rt { font-family: var(--ui-font); font-size: 0.42em; font-weight: 500; letter-sp
 .sync-msg.err { color: var(--no); }
 .sync-state.ok { color: var(--ok); }
 .sync-state.error { color: var(--no); }
+
+/* Tone lesson */
+.hum-svg { width: 100%; height: auto; color: var(--t5); }
+.tone-colors .hum-svg.t1, .tone-colors .t1 > .hum-svg { color: var(--t1); }
+.tone-colors .hum-svg.t2 { color: var(--t2); }
+.tone-colors .hum-svg.t3 { color: var(--t3); }
+.tone-colors .hum-svg.t4 { color: var(--t4); }
+.hum-svg .tc-grid { stroke: var(--line); stroke-width: 1; }
+.meet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.meet-card { border: 2px solid var(--line); border-radius: 16px; padding: 10px 10px 12px; text-align: center; background: var(--card); transition: border-color .2s, transform .2s; }
+.meet-card.playing { border-color: currentColor; transform: scale(1.02); }
+.tone-colors .meet-card.t1.playing { border-color: var(--t1); }
+.tone-colors .meet-card.t2.playing { border-color: var(--t2); }
+.tone-colors .meet-card.t3.playing { border-color: var(--t3); }
+.tone-colors .meet-card.t4.playing { border-color: var(--t4); }
+.meet-hum { border: 0; background: var(--bg); border-radius: 12px; width: 100%; padding: 6px; }
+.meet-name { font-weight: 700; margin-top: 8px; }
+.meet-hint { font-size: 13px; color: var(--muted); margin: 4px 0 8px; line-height: 1.35; }
+.meet-ex { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.meet-say { font-size: 13px; padding: 5px 10px; }
+.play-all-tones { margin-top: 4px; }
+.play-all-tones svg { width: 16px; height: 16px; }
+.opt-wrap { position: relative; display: grid; }
+.opt-wrap .opt { padding: 40px 10px 14px; }
+.opt-play { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.opt-play svg { width: 18px; height: 18px; }
+.opt .opt-hum { width: 80%; max-width: 150px; display: block; margin: 4px auto 2px; }
+.opt-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 2px; }
+.tone-colors .opt-label.t1 { color: var(--t1); } .tone-colors .opt-label.t2 { color: var(--t2); }
+.tone-colors .opt-label.t3 { color: var(--t3); } .tone-colors .opt-label.t4 { color: var(--t4); }
+.options.three { grid-template-columns: 1fr 1fr 1fr; }
+.fb-reveal .play { width: 36px; height: 36px; vertical-align: middle; margin-left: 6px; }
+.fb-reveal .play svg { width: 18px; height: 18px; }
