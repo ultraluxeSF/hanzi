@@ -442,3 +442,8 @@ rt { font-family: var(--ui-font); font-size: 0.42em; font-weight: 500; letter-sp
 .btn.chosen svg { width: 16px; height: 16px; }
 .name-current { border-color: var(--ok); }
 .use-name { width: auto; }
+
+/* Notifications */
+.n-hours { display: flex; align-items: center; gap: 6px; flex: none; }
+.notify-card select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; max-width: 100%; }
+.notify-card .set-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }

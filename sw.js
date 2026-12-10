@@ -1,6 +1,6 @@
 // Service worker: makes the app work offline.
 // Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'v0.3.2';
+const VERSION = 'v0.3.3';
 const CACHE = `zhongwen-${VERSION}`;
 const SHELL = [
   './',
@@ -18,6 +18,7 @@ const SHELL = [
   'js/writer.js',
   'js/util.js',
   'js/sync.js',
+  'js/notify.js',
   'js/tonehum.js',
   'data/chars/index.json',
   'icons/icon-192.png',
@@ -54,4 +55,30 @@ self.addEventListener('fetch', e => {
       return res;
     }).catch(() => caches.match('index.html'))),
   );
+});
+
+// ---------- Push notifications: a word every few hours ----------
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: e.data?.text() || 'New word' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'New word', {
+    body: d.body || '',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    tag: d.tag || 'hanzi-word',
+    renotify: true,
+    data: { url: d.url || '#/' },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const target = new URL(e.notification.data?.url || '#/', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (w.url.startsWith(self.registration.scope)) { await w.focus(); return w.navigate(target).catch(() => {}); }
+    }
+    return self.clients.openWindow(target);
+  })());
 });

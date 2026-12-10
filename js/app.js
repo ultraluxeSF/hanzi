@@ -4,6 +4,7 @@ import { PHRASE_GROUPS, allPhrases } from './phrases.js';
 import { buildNames } from './namebuilder.js';
 import { store, requestPersistentStorage } from './storage.js';
 import { sync, startAutoSync, TOKEN_URL } from './sync.js';
+import * as notify from './notify.js';
 import { speak, chineseVoices, hasSpeech } from './audio.js';
 import { Writer } from './writer.js';
 import { humTone, tonePath, toneDuration } from './tonehum.js';
@@ -13,7 +14,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.3.2'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.3'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -1069,6 +1070,8 @@ function renderSettings() {
         <button class="btn ghost small test-voice" type="button">${SPEAKER} Test 你好</button>
       </label>
     </div>
+    <h2 class="section-t">Word notifications</h2>
+    <div class="card settings notify-card"></div>
     <h2 class="section-t">Sync between devices</h2>
     <div class="card settings sync-card"></div>
     <h2 class="section-t">Progress</h2>
@@ -1108,6 +1111,7 @@ function renderSettings() {
   };
   view.addEventListener('click', onClick);
   const offStatus = renderSyncCard($('.sync-card', view));
+  renderNotifyCard($('.notify-card', view));
   cleanup = () => { view.removeEventListener('click', onClick); offStatus(); };
   $('[data-act=import]', view).addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -1163,6 +1167,57 @@ function renderSyncCard(box) {
   });
   draw();
   return sync.onStatus(() => { if (sync.connected) draw(); });
+}
+
+// ---------- Word notifications card ----------
+async function renderNotifyCard(box) {
+  const support = notify.supportStatus();
+  const server = await notify.pushServer();
+  let p = notify.prefs();
+  const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+  const timeSelect = (cls, val) => `<select class="${cls}">${hours.map(h => `<option ${h === val ? 'selected' : ''}>${h}</option>`).join('')}</select>`;
+  const draw = (msg = '', err = false) => {
+    p = notify.prefs();
+    if (support === 'needs-install') {
+      box.innerHTML = `<p class="muted small">On iPhone and iPad, notifications work only in the installed app. Add this app to your Home Screen (Share → Add to Home Screen), open it from there, and come back to this section.</p>`;
+      return;
+    }
+    if (support === 'unsupported') { box.innerHTML = `<p class="muted small">This browser doesn't support notifications.</p>`; return; }
+    if (!server) { box.innerHTML = `<p class="muted small">The notification server isn't set up yet. Once it is deployed from GitHub, notifications can be turned on here.</p>`; return; }
+    box.innerHTML = `
+      <p class="muted small">Get a word on your phone every so often: Chinese, pinyin and English. Tap the notification to open the word.</p>
+      <label class="set-row"><span>Send me words</span><input type="checkbox" class="n-on" ${p.enabled ? 'checked' : ''}></label>
+      <label class="set-row"><span>How often</span><select class="n-interval">${notify.INTERVALS.map(([v, l]) => `<option value="${v}" ${v === p.interval ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="set-row"><span>Active hours<small>Time zone: ${escapeHtml(Intl.DateTimeFormat().resolvedOptions().timeZone)}</small></span>
+        <span class="n-hours">${timeSelect('n-start', p.start)}<span class="muted">to</span>${timeSelect('n-end', p.end)}</span></div>
+      <label class="set-row"><span>Which words</span><select class="n-source">
+        <option value="all" ${p.source === 'all' ? 'selected' : ''}>Whole dictionary</option>
+        <option value="learned" ${p.source === 'learned' ? 'selected' : ''}>My learned words</option></select></label>
+      ${p.enabled ? `<div class="row-c wrap"><button class="btn ghost small n-test" type="button">Send a test word now</button></div>` : ''}
+      <p class="sync-msg small ${err ? 'err' : ''}">${escapeHtml(msg)}</p>`;
+  };
+  const read = () => ({ ...notify.prefs(), interval: Number(box.querySelector('.n-interval').value), start: box.querySelector('.n-start').value, end: box.querySelector('.n-end').value, source: box.querySelector('.n-source').value });
+  box.addEventListener('change', async e => {
+    const msg = box.querySelector('.sync-msg');
+    try {
+      if (e.target.matches('.n-on')) {
+        msg.textContent = e.target.checked ? 'Turning on…' : 'Turning off…';
+        if (e.target.checked) { await notify.enableNotifications(read()); draw('Notifications are on. The first word comes after the chosen interval, inside your active hours.'); }
+        else { await notify.disableNotifications(); draw('Notifications are off.'); }
+      } else if (e.target.matches('select')) {
+        await notify.updateNotifications(read());
+        if (notify.prefs().enabled) msg.textContent = 'Saved.';
+      }
+    } catch (err) { draw(err.message || 'Something went wrong', true); }
+  });
+  box.addEventListener('click', async e => {
+    if (!e.target.closest('.n-test')) return;
+    const msg = box.querySelector('.sync-msg');
+    msg.className = 'sync-msg small'; msg.textContent = 'Sending…';
+    try { const r = await notify.sendTestNotification(); msg.textContent = r.ok ? `Sent: ${r.word}. It should appear in a few seconds.` : `The push service answered ${r.status}.`; }
+    catch (err) { msg.className = 'sync-msg small err'; msg.textContent = err.message; }
+  });
+  draw();
 }
 
 // Two-tap confirmation instead of a blocking dialog
@@ -1238,6 +1293,7 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 // ---------- Storage protection and sync ----------
 requestPersistentStorage().then(ok => { window.__persisted = ok; });
 startAutoSync();
+notify.startLearnedSync();
 window.addEventListener('progress-synced', () => {
   // new progress arrived from another device: refresh the screen unless a lesson is running
   if (!document.body.classList.contains('in-lesson') && !location.hash.startsWith('#/settings') && !location.hash.startsWith('#/write')) route();

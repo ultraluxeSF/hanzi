@@ -47,3 +47,14 @@ packaged by [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data).
 
 UI font: [Poppins](https://github.com/itfoundry/Poppins) (SIL Open Font License 1.1, see `fonts/OFL.txt`), extended here
 as "Poppins Pinyin" with the pinyin letters it lacks (ǎ ǐ ǒ ǔ ǖ ǘ ǚ ǜ), built from Poppins' own glyphs.
+
+## Word notifications
+
+A small Cloudflare Worker (`worker/`) sends a word (Chinese, pinyin, English) as a push notification on the
+rhythm chosen in Settings (every 30 min to every 4 hours), only inside the chosen active hours.
+
+- Encryption (RFC 8291) and VAPID (RFC 8292) are implemented with Web Crypto in `worker/src/webpush.js`, no libraries.
+- Subscriptions are stored in a KV namespace (`hanzi-push-subs`); VAPID keys are created on first use and kept there.
+- `.github/workflows/deploy-push.yml` deploys it. It needs the repository secrets `CLOUDFLARE_API_TOKEN`
+  (template "Edit Cloudflare Workers") and `CLOUDFLARE_ACCOUNT_ID`, and writes the Worker address to `push-config.json`.
+- On iPhone/iPad notifications work only in the app installed on the Home Screen (iOS 16.4+).
