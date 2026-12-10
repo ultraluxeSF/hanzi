@@ -72,6 +72,8 @@ async function deliver(env, key, rec, now = Date.now()) {
     rec.nextAt = now + rec.prefs.interval * 60000 - 2 * 60000; // small tolerance for the 15-minute timer
   }
   rec.lastStatus = status;
+  rec.lastRun = now;
+  rec.lastError = status >= 200 && status < 300 ? '' : sendPush.lastBody || `HTTP ${status}`;
   await env.SUBS.put(key, JSON.stringify(rec));
   return { status, word: word[1] };
 }
@@ -142,7 +144,12 @@ export async function runSchedule(env, now = Date.now()) {
     for (const { name } of list.keys) {
       const rec = await env.SUBS.get(name, 'json');
       if (!rec || now < (rec.nextAt || 0) || !inWindow(rec.prefs, new Date(now))) continue;
-      try { results.push(await deliver(env, name, rec, now)); } catch (e) { results.push({ error: String(e) }); }
+      try { results.push(await deliver(env, name, rec, now)); }
+      catch (e) {
+        results.push({ error: String(e) });
+        rec.lastRun = now; rec.lastError = String(e?.message || e).slice(0, 200);
+        await env.SUBS.put(name, JSON.stringify(rec)).catch(() => {});
+      }
     }
     cursor = list.list_complete ? null : list.cursor;
   } while (cursor);

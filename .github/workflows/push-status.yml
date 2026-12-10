@@ -1,0 +1,35 @@
+# Read-only diagnostics for the hanzi-push Worker: subscription state in KV and recent run statistics.
+name: Push status
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Subscriptions (endpoints shortened)
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          NS=$(curl -fsS -H "$AUTH" "$API?per_page=100" | jq -r '.result[] | select(.title=="hanzi-push-subs") | .id')
+          echo "KV namespace: $NS"
+          echo "Now (UTC): $(date -u +%FT%TZ)"
+          for KEY in $(curl -fsS -H "$AUTH" "$API/$NS/keys?prefix=sub:" | jq -r '.result[].name'); do
+            curl -fsS -H "$AUTH" "$API/$NS/values/$KEY" | jq '{
+              endpoint: (.subscription.endpoint | .[0:40] + "…"),
+              prefs, learnedCount: (.learned | length), recentCount: (.recent | length),
+              lastSent: (if .lastSent then (.lastSent/1000 | todate) else null end),
+              nextAt: (if .nextAt then (.nextAt/1000 | todate) else null end),
+              lastStatus, lastError, lastRun: (if .lastRun then (.lastRun/1000 | todate) else null end) }'
+          done
+
+      - name: Worker runs in the last 6 hours
+        run: |
+          SINCE=$(date -u -d '6 hours ago' +%FT%TZ); UNTIL=$(date -u +%FT%TZ)
+          Q=$(jq -n --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg s "$SINCE" --arg u "$UNTIL" '{query: "query($a: String!, $s: Time!, $u: Time!) { viewer { accounts(filter: {accountTag: $a}) { workersInvocationsAdaptive(limit: 200, filter: {scriptName: \"hanzi-push\", datetime_geq: $s, datetime_leq: $u}, orderBy: [datetimeHour_ASC]) { sum { requests errors subrequests } quantiles { cpuTimeP50 cpuTimeP99 } dimensions { datetimeHour status } } } } }", variables: {a: $a, s: $s, u: $u}}')
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$Q" https://api.cloudflare.com/client/v4/graphql \
+            | jq '.errors // .data.viewer.accounts[0].workersInvocationsAdaptive | (if type=="array" then map({hour: .dimensions.datetimeHour, status: .dimensions.status, runs: .sum.requests, errors: .sum.errors, subrequests: .sum.subrequests, cpuP50: .quantiles.cpuTimeP50, cpuP99: .quantiles.cpuTimeP99}) else . end)'

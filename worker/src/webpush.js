@@ -108,7 +108,7 @@ export async function vapidAuthorization(endpoint, vapid, subject, now = Date.no
  * Send one push message. Returns the push service's HTTP status
  * (201 = accepted; 404/410 = subscription is gone and should be deleted).
  */
-export async function sendPush(subscription, payloadObj, vapid, subject, { ttl = 3600, urgency = 'normal' } = {}) {
+export async function sendPush(subscription, payloadObj, vapid, subject, { ttl = 1800, urgency = 'high' } = {}) {
   const { body } = await encryptPayload(subscription.keys, enc.encode(JSON.stringify(payloadObj)));
   const res = await fetch(subscription.endpoint, {
     method: 'POST',
@@ -121,5 +121,6 @@ export async function sendPush(subscription, payloadObj, vapid, subject, { ttl =
     },
     body,
   });
+  sendPush.lastBody = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
   return res.status;
 }
