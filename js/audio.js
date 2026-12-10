@@ -41,6 +41,9 @@ async function tryFile(hz, slow) {
 // ring/silent switch is on, like in a normal app.
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not supported */ }
 
+// What the device reports, shown in Settings to help when there is no sound
+export const status = { lastError: '', lastStart: 0 };
+
 let current = null; // keep a reference: some browsers drop utterances that are garbage-collected mid-speech
 let speakTimer = null;
 let lastActive = 0;   // when the voice last spoke (or finished speaking)
@@ -68,8 +71,23 @@ export async function speak(hz, { slow } = {}) {
 
   const u = utter(hz, { rate: isSlow ? 0.55 : 0.85 });
   current = u;
-  u.onstart = () => { lastActive = Date.now(); };
-  u.onend = u.onerror = () => { lastActive = Date.now(); if (current === u) current = null; };
+  u.onstart = () => { lastActive = Date.now(); status.lastStart = Date.now(); status.lastError = ''; };
+  u.onend = () => { lastActive = Date.now(); if (current === u) current = null; };
+  u.onerror = e => {
+    lastActive = Date.now();
+    if (current === u) current = null;
+    if (e.error === 'interrupted' || e.error === 'canceled') return;
+    status.lastError = e.error || 'unknown error';
+    // Some iPads fail with a chosen voice: try once more and let the system pick its own Chinese voice
+    if (!u.__retry && u.voice) {
+      const r = utter(hz, { rate: u.rate });
+      r.voice = null; r.__retry = true;
+      r.onstart = u.onstart; r.onend = u.onend;
+      r.onerror = ev => { status.lastError = ev.error || 'unknown error'; };
+      current = r;
+      setTimeout(() => speechSynthesis.speak(r), 100);
+    }
+  };
 
   const go = () => {
     // After a pause the audio output is asleep and the first part of the word gets cut off.
@@ -90,3 +108,12 @@ export async function speak(hz, { slow } = {}) {
 
 // Coming back to the app counts as a pause
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lastActive = 0; });
+
+/** Diagnostic info for Settings. */
+export function speechInfo() {
+  if (!hasSpeech()) return { supported: false };
+  loadVoices();
+  const all = speechSynthesis.getVoices();
+  const v = pickVoice();
+  return { supported: true, total: all.length, chinese: voices.map(x => x.name), chosen: v ? v.name : '', lastError: status.lastError, lastStart: status.lastStart };
+}

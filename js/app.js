@@ -5,7 +5,7 @@ import { buildNames } from './namebuilder.js';
 import { store, requestPersistentStorage } from './storage.js';
 import { sync, startAutoSync, TOKEN_URL } from './sync.js';
 import * as notify from './notify.js';
-import { speak, chineseVoices, hasSpeech } from './audio.js';
+import { speak, chineseVoices, hasSpeech, speechInfo } from './audio.js';
 import { Writer } from './writer.js';
 import { humTone, tonePath, toneDuration } from './tonehum.js';
 import { rubyHtml, pinyinHtml, colorizeText, toneContour, parseSentence, setMyName, getMyName, personalize, personalizeEn, SAMPLE_NAME, sentenceRuby, sentenceText, sentencePinyin, shuffle, sample, escapeHtml, stripTones } from './util.js';
@@ -14,7 +14,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.3.5'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.6'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -44,6 +44,47 @@ applySettings();
 
 // ---------- Router ----------
 let cleanup = null;
+// In-app history: lets "back" (button or swipe) return to the previous screen, at the same scroll position
+const navStack = [location.hash || '#/'];
+const scrollMemory = new Map();
+let wentBack = false;
+let replacing = false;
+/** Change the address without adding a step to the back history. */
+function replaceHash(h) { replacing = true; location.replace(h); }
+window.addEventListener('hashchange', e => {
+  const oldHash = new URL(e.oldURL).hash || '#/';
+  scrollMemory.set(oldHash, window.scrollY);
+  const now = location.hash || '#/';
+  if (replacing) { replacing = false; navStack[navStack.length - 1] = now; wentBack = false; }
+  else if (navStack.length > 1 && navStack[navStack.length - 2] === now) { navStack.pop(); wentBack = true; }
+  else { navStack.push(now); wentBack = false; if (navStack.length > 60) navStack.shift(); }
+  route();
+  if (wentBack && scrollMemory.has(now)) {
+    const y = scrollMemory.get(now);
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+  }
+});
+
+/** Where "back" goes when there is no earlier screen in this session. */
+function parentOf(hash) {
+  const [, page, a, b] = hash.replace(/^#/, '').split('/');
+  const dec = x => (x ? decodeURIComponent(x) : '');
+  if (page === 'word') { const w = WORD_BY_ID.get(dec(a)); return w ? `#/dictionary/topic/${encodeURIComponent(w.topic)}` : '#/dictionary'; }
+  if (page === 'phrase') { const p = PHRASES.find(x => x.id === dec(a)); return p ? `#/dictionary/phrases/${p.group}` : '#/dictionary/phrases'; }
+  if (page === 'dictionary') {
+    if (a === 'topic' || a === 'all') return '#/dictionary';
+    if (a === 'phrases' && b) return '#/dictionary/phrases';
+    return null; // top of the dictionary
+  }
+  if (page === 'write') return '#/dictionary';
+  return null;
+}
+
+function goBack(fallback) {
+  if (navStack.length > 1) history.back();
+  else if (fallback) location.hash = fallback;
+}
+
 function route() {
   if (cleanup) { cleanup(); cleanup = null; }
   if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -60,7 +101,7 @@ function route() {
     case 'lesson': return renderLesson(a);
     case 'review': return renderReviewHome();
     case 'session': return renderReviewSession(a);
-    case 'dictionary': return renderDictionary();
+    case 'dictionary': return renderDictionary(a, arg2 ? decodeURIComponent(arg2) : '');
     case 'word': return renderWord(a);
     case 'phrase': return renderPhrase(a);
     case 'write': return renderWritePractice(a, Number(arg2) || 0);
@@ -68,7 +109,6 @@ function route() {
     default: return renderHome();
   }
 }
-window.addEventListener('hashchange', route);
 
 // ---------- Helpers ----------
 function lessonUnlocked(id) {
@@ -91,6 +131,8 @@ function slowBtn(hz) {
 }
 
 view.addEventListener('click', e => {
+  const gb = e.target.closest('[data-goback]');
+  if (gb) { e.preventDefault(); goBack(gb.getAttribute('href')); return; }
   const h = e.target.closest('[data-hum]');
   if (h) { e.preventDefault(); e.stopPropagation(); playHum(Number(h.dataset.hum), h); return; }
   const b = e.target.closest('[data-say]');
@@ -714,7 +756,11 @@ function renderReviewSession(mode) {
 // ---------- Dictionary ----------
 const dictState = { tab: 'words', q: '', topic: '', group: '', sort: 'logical', showAll: false };
 
-function renderDictionary() {
+function renderDictionary(sub = '', sub2 = '') {
+  dictState.tab = sub === 'phrases' ? 'phrases' : sub === 'name' ? 'name' : 'words';
+  dictState.topic = sub === 'topic' ? sub2 : '';
+  dictState.showAll = sub === 'all';
+  dictState.group = sub === 'phrases' ? sub2 : '';
   view.innerHTML = `<header class="top"><h1>Dictionary</h1><p class="muted">${DICT.length.toLocaleString('en')} words · ${PHRASES.length} phrases</p></header>
     <div class="dict-tools">
       <div class="seg dict-tabs"><button data-tab="words">Words</button><button data-tab="phrases">Phrases</button><button data-tab="name">My name</button></div>
@@ -802,22 +848,22 @@ function renderDictionary() {
 
   search.value = dictState.q;
   search.addEventListener('input', () => { dictState.q = search.value; draw(); });
+  // Tabs replace the address (they are side by side, not "deeper"), so back never flips between tabs
   view.querySelector('.dict-tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]'); if (!b) return;
-    dictState.tab = b.dataset.tab; dictState.q = ''; search.value = ''; draw();
+    dictState.q = '';
+    replaceHash(b.dataset.tab === 'words' ? '#/dictionary' : `#/dictionary/${b.dataset.tab}`);
   });
+  const open = hash => { dictState.q = ''; scrollMemory.delete(hash); location.hash = hash; };
   body.addEventListener('click', e => {
     const t = e.target.closest('[data-topic]');
     const g = e.target.closest('[data-group]');
     const sortB = e.target.closest('[data-sort]');
-    if (t) { dictState.topic = t.dataset.topic; dictState.q = ''; search.value = ''; draw(); window.scrollTo(0, 0); }
-    else if (g) { dictState.group = g.dataset.group; dictState.q = ''; search.value = ''; draw(); window.scrollTo(0, 0); }
+    if (t) open(`#/dictionary/topic/${encodeURIComponent(t.dataset.topic)}`);
+    else if (g) open(`#/dictionary/phrases/${g.dataset.group}`);
     else if (sortB) { dictState.sort = sortB.dataset.sort; draw(); }
-    else if (e.target.closest('[data-all]')) { dictState.showAll = true; draw(); window.scrollTo(0, 0); }
-    else if (e.target.closest('[data-back]')) {
-      if (dictState.tab === 'words') { dictState.topic = ''; dictState.showAll = false; } else dictState.group = '';
-      draw(); window.scrollTo(0, 0);
-    }
+    else if (e.target.closest('[data-all]')) open('#/dictionary/all');
+    else if (e.target.closest('[data-back]')) goBack(parentOf(location.hash) || '#/dictionary');
   });
   draw();
 }
@@ -880,7 +926,7 @@ function renderPhrase(id) {
   const idx = inGroup.indexOf(p);
   const prev = inGroup[idx - 1], next = inGroup[idx + 1];
   const parts = segmentPhrase(p).filter(s => !s.punct);
-  view.innerHTML = `<header class="top"><a class="back" href="#/dictionary">← ${escapeHtml(group?.[1] || 'Dictionary')}</a>
+  view.innerHTML = `<header class="top"><a class="back" data-goback href="#/dictionary/phrases/${p.group}">← ${escapeHtml(group?.[1] || 'Dictionary')}</a>
       <span class="muted small">${idx + 1} / ${inGroup.length}</span></header>
     <div class="card phrase-card">
       <div class="pc-zh">${rubyHtml(p.hz, p.py)}</div>
@@ -971,7 +1017,7 @@ function renderWord(id) {
   const t = TOPICS.find(t => t[0] === w.topic);
   const chars = [...new Set([...w.hz])];
   const lesson = w.lessonId ? lessonById(w.lessonId) : null;
-  view.innerHTML = `<header class="top"><a class="back" href="#/dictionary">← Dictionary</a></header>
+  view.innerHTML = `<header class="top"><a class="back" data-goback href="${parentOf(location.hash) || '#/dictionary'}">← Back</a></header>
     <div class="card word-card">
       <div class="wc-hz">${rubyHtml(w.hz, w.py)}</div>
       <div class="wc-py">${pinyinHtml(w.py)}</div>
@@ -996,14 +1042,14 @@ function renderWritePractice(text, idx = 0) {
   const single = DICT.find(x => x.hz === ch);
   const syls = (word?.py || '').split(/\s+/).filter(Boolean);
   const chPy = single?.py || (syls.length === chars.length ? syls[i] : '');
-  const go = n => location.replace(`#/write/${encodeURIComponent(text)}/${n}`); // replace: Back still returns to the word
+  const go = n => replaceHash(`#/write/${encodeURIComponent(text)}/${n}`); // replace: Back still returns to the word
 
   const progress = multi ? `<div class="w-progress">
       <div class="w-word">${chars.map((c, k) => `<button class="w-step ${k === i ? 'cur' : ''} ${k < i ? 'done' : ''}" data-go="${k}">${rubyHtml(c, syls.length === chars.length ? syls[k] : '')}</button>`).join('')}</div>
       <p class="muted small">Character ${i + 1} of ${chars.length}${word ? ` · ${escapeHtml(word.en)}` : ''}</p>
     </div>` : '';
 
-  view.innerHTML = `<header class="top"><a class="back" href="javascript:history.back()">← Back</a></header>
+  view.innerHTML = `<header class="top"><a class="back" data-goback href="#/dictionary">← Back</a></header>
     <div class="card write-card">
       ${progress}
       <div class="write-head"><span class="w-char">${rubyHtml(ch, chPy)}</span>${playBtn(ch)}<span class="muted">${escapeHtml(single?.en || (!multi ? word?.en || '' : ''))}</span></div>
@@ -1068,6 +1114,7 @@ function renderSettings() {
       <label class="set-row col"><span>Chinese voice</span>
         <select data-k="voiceURI">${voices.length ? voices.map(v => `<option value="${escapeHtml(v.voiceURI)}" ${v.voiceURI === s.voiceURI ? 'selected' : ''}>${escapeHtml(v.name)}</option>`).join('') : `<option>${hasSpeech() ? 'No Chinese voice found on this device' : 'Speech not supported'}</option>`}</select>
         <button class="btn ghost small test-voice" type="button">${SPEAKER} Test 你好</button>
+        <span class="voice-info muted small"></span>
       </label>
     </div>
     <h2 class="section-t">Word notifications</h2>
@@ -1091,7 +1138,18 @@ function renderSettings() {
     store.setSetting(inp.dataset.k, inp.type === 'checkbox' ? inp.checked : inp.value);
     applySettings();
   }));
-  $('.test-voice', view).onclick = () => speak('你好');
+  const showVoiceInfo = () => {
+    const i = speechInfo();
+    const el = $('.voice-info', view); if (!el) return;
+    if (!i.supported) { el.textContent = 'This browser has no speech support.'; return; }
+    const parts = [i.chinese.length ? `Chinese voices on this device: ${i.chinese.length} (using ${i.chosen || 'system default'})` : `No Chinese voice found (${i.total} voices in total). Add one in the device settings: Accessibility → Spoken Content → Voices → Chinese.`];
+    if (i.lastError) parts.push(`Last problem: ${i.lastError}`);
+    else if (i.lastStart) parts.push('Last test: the voice started playing.');
+    el.textContent = parts.join(' · ');
+  };
+  $('.test-voice', view).onclick = () => { speak('你好'); setTimeout(showVoiceInfo, 1500); };
+  showVoiceInfo();
+  setTimeout(showVoiceInfo, 800); // voices load a moment after the page opens
   const onClick = e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'export') {
@@ -1287,6 +1345,46 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
     startY = null;
     if (go) { ind.classList.add('spin'); refreshApp(); return; }
     ind.style.transform = ''; ind.style.opacity = 0; ind.classList.remove('ready');
+  });
+})();
+
+// ---------- Swipe from left to right = back ----------
+(function swipeBack() {
+  let st = null;
+  const blocked = el => el.closest('.writer, input, select, textarea, .topic-chips');
+  // Only in the installed app on iPhone/iPad: browsers and Android already have their own swipe-back,
+  // and handling it twice would skip a screen.
+  const enabled = () => notify.isIOS() && notify.isStandalone();
+  window.addEventListener('touchstart', e => {
+    st = null;
+    if (!enabled() || e.touches.length !== 1 || document.body.classList.contains('in-lesson') || blocked(e.target)) return;
+    const hash = location.hash || '#/';
+    if (navStack.length < 2 && !parentOf(hash)) return; // nothing to go back to
+    const t = e.touches[0];
+    st = { x: t.clientX, y: t.clientY, time: Date.now(), hash, horizontal: null };
+  }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (!st) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x, dy = t.clientY - st.y;
+    if (st.horizontal === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) st.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5 && dx > 0;
+    if (st.horizontal) {
+      view.style.transition = 'none';
+      view.style.transform = `translateX(${Math.max(0, dx) * 0.35}px)`;
+      view.style.opacity = String(1 - Math.min(dx, 300) / 900);
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', e => {
+    if (!st) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - st.x, dy = t.clientY - st.y;
+    const go = st.horizontal && dx > 80 && Math.abs(dy) < 60 && Date.now() - st.time < 900;
+    view.style.transition = 'transform .2s ease, opacity .2s ease';
+    view.style.transform = '';
+    view.style.opacity = '';
+    // if the system already went back by itself, don't go back twice
+    if (go && (location.hash || '#/') === st.hash) goBack(parentOf(st.hash));
+    st = null;
   });
 })();
 
