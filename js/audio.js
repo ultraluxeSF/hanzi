@@ -43,6 +43,18 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 
 let current = null; // keep a reference: some browsers drop utterances that are garbage-collected mid-speech
 let speakTimer = null;
+let lastActive = 0;   // when the voice last spoke (or finished speaking)
+const IDLE_MS = 3000; // after this long without speech, iOS lets the audio output fall asleep
+
+function utter(text, { rate = 0.85, volume = 1 } = {}) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'zh-CN';
+  const v = pickVoice();
+  if (v) u.voice = v;
+  u.rate = rate;
+  u.volume = volume;
+  return u;
+}
 
 export async function speak(hz, { slow } = {}) {
   const isSlow = slow ?? store.state.settings.slowAudio;
@@ -50,18 +62,31 @@ export async function speak(hz, { slow } = {}) {
   if (!hasSpeech()) return;
   if (!voices.length) loadVoices();
   const wasBusy = speechSynthesis.speaking || speechSynthesis.pending;
+  const idle = !wasBusy && Date.now() - lastActive > IDLE_MS;
   speechSynthesis.cancel();
   if (speechSynthesis.paused) speechSynthesis.resume(); // Safari can get stuck paused
-  const u = new SpeechSynthesisUtterance(hz);
-  u.lang = 'zh-CN';
-  const v = pickVoice();
-  if (v) u.voice = v;
-  u.rate = isSlow ? 0.55 : 0.85;
-  u.volume = 1;
+
+  const u = utter(hz, { rate: isSlow ? 0.55 : 0.85 });
   current = u;
-  u.onend = u.onerror = () => { if (current === u) current = null; };
+  u.onstart = () => { lastActive = Date.now(); };
+  u.onend = u.onerror = () => { lastActive = Date.now(); if (current === u) current = null; };
+
+  const go = () => {
+    // After a pause the audio output is asleep and the first part of the word gets cut off.
+    // A short silent utterance first wakes it up, so the real word plays from the very start.
+    if (idle) {
+      const warm = utter('，', { rate: 2, volume: 0 });
+      warm.onerror = () => {};
+      speechSynthesis.speak(warm);
+    }
+    speechSynthesis.speak(u);
+    lastActive = Date.now();
+  };
   clearTimeout(speakTimer);
   // Speaking immediately after cancel() is silently dropped by Safari, so wait a moment if something was playing
-  if (wasBusy) speakTimer = setTimeout(() => speechSynthesis.speak(u), 80);
-  else speechSynthesis.speak(u);
+  if (wasBusy) speakTimer = setTimeout(go, 80);
+  else go();
 }
+
+// Coming back to the app counts as a pause
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lastActive = 0; });
