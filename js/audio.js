@@ -48,6 +48,7 @@ let current = null; // keep a reference: some browsers drop utterances that are 
 let speakTimer = null;
 let lastActive = 0;   // when the voice last spoke (or finished speaking)
 const IDLE_MS = 3000; // after this long without speech, iOS lets the audio output fall asleep
+let warmUpWorks = true; // switched off for this session if the wake-up ever blocks the voice
 
 function utter(text, { rate = 0.85, volume = 1 } = {}) {
   const u = new SpeechSynthesisUtterance(text);
@@ -92,13 +93,30 @@ export async function speak(hz, { slow } = {}) {
   const go = () => {
     // After a pause the audio output is asleep and the first part of the word gets cut off.
     // A short silent utterance first wakes it up, so the real word plays from the very start.
-    if (idle) {
+    const useWarm = idle && warmUpWorks;
+    if (useWarm) {
       const warm = utter('，', { rate: 2, volume: 0 });
       warm.onerror = () => {};
       speechSynthesis.speak(warm);
     }
     speechSynthesis.speak(u);
     lastActive = Date.now();
+    if (useWarm) {
+      // If the word hasn't started within 1.5 s, the wake-up got stuck on this device:
+      // play the word directly and stop using the wake-up.
+      let started = false;
+      const prevStart = u.onstart;
+      u.onstart = ev => { started = true; prevStart?.(ev); };
+      setTimeout(() => {
+        if (started || current !== u) return;
+        warmUpWorks = false;
+        speechSynthesis.cancel();
+        const again = utter(hz, { rate: u.rate });
+        again.onstart = prevStart; again.onend = u.onend; again.onerror = u.onerror;
+        current = again;
+        setTimeout(() => speechSynthesis.speak(again), 80);
+      }, 1500);
+    }
   };
   clearTimeout(speakTimer);
   // Speaking immediately after cancel() is silently dropped by Safari, so wait a moment if something was playing

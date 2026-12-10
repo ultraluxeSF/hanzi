@@ -14,7 +14,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.3.6'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.7'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);
@@ -136,7 +136,14 @@ view.addEventListener('click', e => {
   const h = e.target.closest('[data-hum]');
   if (h) { e.preventDefault(); e.stopPropagation(); playHum(Number(h.dataset.hum), h); return; }
   const b = e.target.closest('[data-say]');
-  if (b) { e.preventDefault(); e.stopPropagation(); speak(b.dataset.say, b.dataset.slow ? { slow: true } : {}); }
+  if (b) { e.preventDefault(); e.stopPropagation(); speak(b.dataset.say, b.dataset.slow ? { slow: true } : {}); return; }
+  // Rows are not links (a play button inside a link doesn't receive taps on iPad), so they navigate here
+  const row = e.target.closest('[data-href]');
+  if (row) location.hash = row.dataset.href;
+});
+view.addEventListener('keydown', e => {
+  const row = e.target.closest?.('[data-href]');
+  if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = row.dataset.href; }
 });
 
 /** Hum a tone melody and, if the element holds a tone line, draw it along with the sound. */
@@ -774,13 +781,13 @@ function renderDictionary(sub = '', sub2 = '') {
 
   const tile = (id, label, hz, py, n, unit, attr) => `<button class="topic-tile" ${attr}="${id}">
       <span class="tt-hz">${rubyHtml(hz, py)}</span><span class="tt-en">${escapeHtml(label)}</span><span class="tt-n">${n} ${unit}</span></button>`;
-  const wordRow = w => `<a class="d-row" href="#/word/${encodeURIComponent(w.id)}">
+  const wordRow = w => `<div class="d-row" role="link" tabindex="0" data-href="#/word/${encodeURIComponent(w.id)}">
       <span class="d-hz">${rubyHtml(w.hz, w.py)}</span>
       <span class="d-mid"><span class="d-py">${pinyinHtml(w.py)}</span><span class="d-en">${escapeHtml(w.en)}</span></span>
-      <span class="d-tags">${learned.has(w.id) ? '<span class="learned" title="Learned">●</span>' : ''}${playBtn(w.hz, { cls: 'row-play' })}</span></a>`;
-  const phraseRow = p => `<a class="p-row" href="#/phrase/${encodeURIComponent(p.id)}">
+      <span class="d-tags">${learned.has(w.id) ? '<span class="learned" title="Learned">●</span>' : ''}${playBtn(w.hz, { cls: 'row-play' })}</span></div>`;
+  const phraseRow = p => `<div class="p-row" role="link" tabindex="0" data-href="#/phrase/${encodeURIComponent(p.id)}">
       <div class="p-text"><div class="p-zh">${rubyHtml(p.hz, p.py)}</div><div class="p-en">${escapeHtml(p.en)}</div></div>
-      ${playBtn(p.hz, { cls: 'row-play' })}</a>`;
+      ${playBtn(p.hz, { cls: 'row-play' })}</div>`;
   const backBar = (label, title) => `<div class="dict-back"><button class="btn ghost small" data-back>← ${label}</button>${title ? `<div class="dict-title">${title}</div>` : ''}</div>`;
   const sortSeg = () => `<div class="seg sort-seg"><button data-sort="logical">Logical</button><button data-sort="pinyin">A–Z pinyin</button><button data-sort="english">A–Z English</button></div>`;
   const wordCount = Object.fromEntries(TOPICS.map(([id]) => [id, DICT.filter(w => w.topic === id).length]));
@@ -939,7 +946,7 @@ function renderPhrase(id) {
       const inner = `<span class="bd-hz">${rubyHtml(s.hz, s.py)}</span>
         <span class="bd-mid"><span class="bd-py">${pinyinHtml(s.py)}</span><span class="bd-en">${s.word ? escapeHtml(s.word.en) : `<em>${s.isName ? 'your name' : 'name'}</em>`}</span></span>
         ${playBtn(s.hz, { cls: 'row-play' })}`;
-      return s.word ? `<a class="bd-row" href="#/word/${encodeURIComponent(s.word.id)}">${inner}</a>` : `<div class="bd-row">${inner}</div>`;
+      return s.word ? `<div class="bd-row" role="link" tabindex="0" data-href="#/word/${encodeURIComponent(s.word.id)}">${inner}</div>` : `<div class="bd-row">${inner}</div>`;
     }).join('')}</div>
     <div class="w-nav phrase-nav">
       ${prev ? `<a class="btn ghost" href="#/phrase/${encodeURIComponent(prev.id)}">← Previous</a>` : '<span></span>'}
@@ -1379,9 +1386,11 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
     const t = e.changedTouches[0];
     const dx = t.clientX - st.x, dy = t.clientY - st.y;
     const go = st.horizontal && dx > 80 && Math.abs(dy) < 60 && Date.now() - st.time < 900;
-    view.style.transition = 'transform .2s ease, opacity .2s ease';
-    view.style.transform = '';
-    view.style.opacity = '';
+    if (st.horizontal) { // a plain tap must not change any styles, or Safari may swallow the tap
+      view.style.transition = 'transform .2s ease, opacity .2s ease';
+      view.style.transform = '';
+      view.style.opacity = '';
+    }
     // if the system already went back by itself, don't go back twice
     if (go && (location.hash || '#/') === st.hash) goBack(parentOf(st.hash));
     st = null;
