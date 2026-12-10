@@ -13,7 +13,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 const tabs = $('#tabs');
 
-export const APP_VERSION = 'v0.3.1'; // keep in sync with VERSION in sw.js
+export const APP_VERSION = 'v0.3.2'; // keep in sync with VERSION in sw.js
 
 const COURSE_WORDS = courseWords();
 const DICT = buildDictionary(COURSE_WORDS);

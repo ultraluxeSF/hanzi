@@ -1,7 +1,11 @@
 // Synthesised "tone melodies": a hummed pitch line for each Mandarin tone, so the shape of the
 // tone can be heard on its own before it is heard inside real syllables. Uses the Web Audio API.
 
+// The audio context is created only when a melody is actually played (always from a tap),
+// and suspended again shortly after. On iPhone an always-open audio context can silence
+// the built-in Chinese voice that speaks words, so it must not stay active.
 let ctx = null;
+let idleTimer = null;
 function audio() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -9,10 +13,13 @@ function audio() {
     ctx = new AC();
   }
   if (ctx.state === 'suspended') ctx.resume();
+  clearTimeout(idleTimer);
   return ctx;
 }
-// iOS only allows audio after a touch: wake the audio context on the first one.
-window.addEventListener('pointerdown', () => audio(), { once: true, capture: true });
+function releaseSoon() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); }, 1500);
+}
 
 // Pitch levels 1 (low) … 5 (high), in Hz, roughly a comfortable speaking range
 const LEVEL = { 1: 150, 2: 175, 3: 205, 4: 245, 5: 290 };
@@ -64,7 +71,7 @@ export function humTone(tone) {
     o.stop(end + 0.02);
     return o;
   });
-  return new Promise(res => { oscs[0].onended = res; });
+  return new Promise(res => { oscs[0].onended = () => { releaseSoon(); res(); }; });
 }
 
 /** SVG path of the tone line, drawn in a 0 0 120 60 box (for animated cards). */

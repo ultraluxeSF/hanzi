@@ -37,15 +37,31 @@ async function tryFile(hz, slow) {
   try { await a.play(); return true; } catch { return false; }
 }
 
+// iPhone (iOS 17+): use the "playback" audio session so sound plays even when the
+// ring/silent switch is on, like in a normal app.
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not supported */ }
+
+let current = null; // keep a reference: some browsers drop utterances that are garbage-collected mid-speech
+let speakTimer = null;
+
 export async function speak(hz, { slow } = {}) {
   const isSlow = slow ?? store.state.settings.slowAudio;
   if (fileCache.get(hz) && await tryFile(hz, isSlow)) return;
   if (!hasSpeech()) return;
+  if (!voices.length) loadVoices();
+  const wasBusy = speechSynthesis.speaking || speechSynthesis.pending;
   speechSynthesis.cancel();
+  if (speechSynthesis.paused) speechSynthesis.resume(); // Safari can get stuck paused
   const u = new SpeechSynthesisUtterance(hz);
   u.lang = 'zh-CN';
   const v = pickVoice();
   if (v) u.voice = v;
   u.rate = isSlow ? 0.55 : 0.85;
-  speechSynthesis.speak(u);
+  u.volume = 1;
+  current = u;
+  u.onend = u.onerror = () => { if (current === u) current = null; };
+  clearTimeout(speakTimer);
+  // Speaking immediately after cancel() is silently dropped by Safari, so wait a moment if something was playing
+  if (wasBusy) speakTimer = setTimeout(() => speechSynthesis.speak(u), 80);
+  else speechSynthesis.speak(u);
 }
