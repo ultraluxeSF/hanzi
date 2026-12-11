@@ -1,6 +1,6 @@
 // Service worker: makes the app work offline.
 // Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'v0.3.8';
+const VERSION = 'v0.3.9';
 const CACHE = `zhongwen-${VERSION}`;
 const SHELL = [
   './',
@@ -65,8 +65,9 @@ self.addEventListener('push', e => {
     body: d.body || '',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    tag: d.tag || 'hanzi-word',
-    renotify: true,
+    // A new tag every time: iPhone quietly replaces a notification that reuses a tag
+    // (no banner, no sound), so each word must arrive as its own notification.
+    tag: 'hanzi-' + Date.now(),
     data: { url: d.url || '#/' },
   }));
 });
